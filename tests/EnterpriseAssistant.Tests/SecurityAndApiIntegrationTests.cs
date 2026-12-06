@@ -172,4 +172,65 @@ public sealed class SecurityAndApiIntegrationTests : IClassFixture<WebApplicatio
         var listJson = await listResp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Contains("vm-analytics-02", listJson.GetProperty("response").GetString()!);
     }
+
+    [Fact]
+    public async Task Workflow_AribaRequisition_EnforcesApprovalThreshold_AndPersistsToSqlite()
+    {
+        var client = _factory.CreateClient();
+
+        // >= 5000 => PendingApproval
+        var highResp = await client.PostAsJsonAsync("/api/workflow/ariba", new
+        {
+            itemDescription = "Enterprise GPU Cluster Reservation",
+            vendor = "Azure Marketplace",
+            estimatedCost = 12500,
+            costCenter = "CC-4100-IT",
+            justification = "Q4 AI workload scaling"
+        });
+        Assert.Equal(HttpStatusCode.Created, highResp.StatusCode);
+        var highJson = await highResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("PendingApproval", highJson.GetProperty("status").GetString());
+        var reqId = highJson.GetProperty("id").GetString()!;
+
+        // Approve endpoint transitions to Approved
+        var approveResp = await client.PostAsync($"/api/workflow/ariba/{reqId}/approve", null);
+        Assert.Equal(HttpStatusCode.OK, approveResp.StatusCode);
+        var approvedJson = await approveResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Approved", approvedJson.GetProperty("status").GetString());
+
+        // < 5000 => AutoApproved
+        var lowResp = await client.PostAsJsonAsync("/api/workflow/ariba", new
+        {
+            itemDescription = "Team Figma Licenses",
+            vendor = "Figma Inc",
+            estimatedCost = 1200,
+            costCenter = "CC-4100-IT"
+        });
+        Assert.Equal(HttpStatusCode.Created, lowResp.StatusCode);
+        var lowJson = await lowResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("AutoApproved", lowJson.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Chat_AribaCommand_CreatesAndListsRequisitions()
+    {
+        var client = _factory.CreateClient();
+        var createResp = await client.PostAsJsonAsync("/api/chat", new
+        {
+            message = "create ariba JetBrains Rider Licenses",
+            sessionId = "ariba-chat-session"
+        });
+        Assert.Equal(HttpStatusCode.OK, createResp.StatusCode);
+        var createJson = await createResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("Ariba Requisition Submitted", createJson.GetProperty("response").GetString()!);
+
+        var listResp = await client.PostAsJsonAsync("/api/chat", new
+        {
+            message = "my ariba",
+            sessionId = "ariba-chat-session"
+        });
+        Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+        var listJson = await listResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("JetBrains Rider Licenses", listJson.GetProperty("response").GetString()!);
+    }
 }

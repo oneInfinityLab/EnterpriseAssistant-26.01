@@ -8,4 +8,5 @@ public sealed class WorkflowAnalyticsDto
     public double PocPercentage { get; init; }
     public double WeekendPercentage { get; init; }
     public double AzureVmPercentage { get; init; }
+    public double AribaPercentage { get; init; }
 }

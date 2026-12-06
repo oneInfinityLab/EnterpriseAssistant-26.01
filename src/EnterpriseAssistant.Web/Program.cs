@@ -84,7 +84,7 @@ builder.Services.Configure<AzureOpenAIOptions>(
 builder.Services.AddSingleton<KernelFactory>();
 builder.Services.AddSingleton<AzureOpenAIService>();
 builder.Services.AddScoped<IAssistantOrchestrator, AssistantOrchestrator>();
-builder.Services.AddSingleton<IKnowledgeProvider, MockKnowledgeProvider>();
+builder.Services.AddSingleton<IKnowledgeProvider, RagKnowledgeProvider>();
 builder.Services.AddSingleton<KnowledgeSearchPlugin>();
 builder.Services.AddSingleton<IConversationMemoryService, InMemoryConversationService>();
 builder.Services.AddSingleton<IUserContextService, UserContextService>();
@@ -96,6 +96,7 @@ if (persistenceProvider.Equals("InMemory", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddSingleton<IPocRepository, InMemoryPocRepository>();
     builder.Services.AddSingleton<IWeekendExclusionRepository, InMemoryWeekendExclusionRepository>();
     builder.Services.AddSingleton<IAzureVmRepository, InMemoryAzureVmRepository>();
+    builder.Services.AddSingleton<IAribaRepository, InMemoryAribaRepository>();
     builder.Services.AddSingleton<IActivityFeedService, ActivityFeedService>();
 }
 else
@@ -110,6 +111,7 @@ else
     builder.Services.AddSingleton<IPocRepository, EfPocRepository>();
     builder.Services.AddSingleton<IWeekendExclusionRepository, EfWeekendExclusionRepository>();
     builder.Services.AddSingleton<IAzureVmRepository, EfAzureVmRepository>();
+    builder.Services.AddSingleton<IAribaRepository, EfAribaRepository>();
     builder.Services.AddSingleton<IActivityFeedService, EfActivityFeedService>();
 }
 
@@ -117,6 +119,7 @@ builder.Services.AddSingleton<IssuePlugin>();
 builder.Services.AddSingleton<PocPlugin>();
 builder.Services.AddSingleton<WeekendExclusionPlugin>();
 builder.Services.AddSingleton<AzureVmPlugin>();
+builder.Services.AddSingleton<AribaPlugin>();
 builder.Services.AddSingleton<PluginRegistry>();
 builder.Services.AddSingleton<DashboardService>();
 
@@ -155,6 +158,7 @@ pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<IssuePlugin>());
 pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<PocPlugin>());
 pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<WeekendExclusionPlugin>());
 pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<AzureVmPlugin>());
+pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<AribaPlugin>());
 
 if (!app.Environment.IsDevelopment())
 {
