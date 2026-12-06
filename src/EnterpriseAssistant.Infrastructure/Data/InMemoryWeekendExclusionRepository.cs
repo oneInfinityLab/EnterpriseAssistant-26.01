@@ -1,5 +1,6 @@
 namespace EnterpriseAssistant.Infrastructure.Data;
 
+using EnterpriseAssistant.Core.Interfaces;
 using EnterpriseAssistant.Core.Models;
 using System;
 using System.Collections.Generic;
@@ -8,7 +9,7 @@ using System.Linq;
 /// <summary>
 /// Thread-safe in-memory storage for weekend exclusion requests.
 /// </summary>
-public sealed class InMemoryWeekendExclusionRepository
+public sealed class InMemoryWeekendExclusionRepository : IWeekendExclusionRepository
 {
     private readonly object _lock = new();
     private readonly List<WeekendExclusionResponse> _exclusions = new();

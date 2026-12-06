@@ -88,15 +88,15 @@ builder.Services.AddSingleton<KnowledgeSearchPlugin>();
 builder.Services.AddSingleton<IConversationMemoryService, InMemoryConversationService>();
 builder.Services.AddSingleton<IUserContextService, UserContextService>();
 
-builder.Services.AddSingleton<InMemoryIssueRepository>();
-builder.Services.AddSingleton<InMemoryPocRepository>();
-builder.Services.AddSingleton<InMemoryWeekendExclusionRepository>();
+builder.Services.AddSingleton<IIssueRepository, InMemoryIssueRepository>();
+builder.Services.AddSingleton<IPocRepository, InMemoryPocRepository>();
+builder.Services.AddSingleton<IWeekendExclusionRepository, InMemoryWeekendExclusionRepository>();
+builder.Services.AddSingleton<IActivityFeedService, ActivityFeedService>();
 builder.Services.AddSingleton<IssuePlugin>();
 builder.Services.AddSingleton<PocPlugin>();
 builder.Services.AddSingleton<WeekendExclusionPlugin>();
 builder.Services.AddSingleton<PluginRegistry>();
 builder.Services.AddSingleton<DashboardService>();
-builder.Services.AddSingleton<ActivityFeedService>();
 
 builder.Services.AddControllers();
 

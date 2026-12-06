@@ -1,5 +1,6 @@
 namespace EnterpriseAssistant.Infrastructure.Data;
 
+using EnterpriseAssistant.Core.Interfaces;
 using EnterpriseAssistant.Core.Models;
 using System;
 using System.Collections.Generic;
@@ -8,7 +9,7 @@ using System.Linq;
 /// <summary>
 /// Thread-safe in-memory storage for proof of concept requests.
 /// </summary>
-public sealed class InMemoryPocRepository
+public sealed class InMemoryPocRepository : IPocRepository
 {
     private readonly object _lock = new();
     private readonly List<PocResponse> _pocs = new();

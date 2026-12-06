@@ -1,5 +1,6 @@
 namespace EnterpriseAssistant.Infrastructure.Data;
 
+using EnterpriseAssistant.Core.Interfaces;
 using EnterpriseAssistant.Core.Models;
 using System;
 using System.Collections.Generic;
@@ -8,7 +9,7 @@ using System.Linq;
 /// <summary>
 /// Thread-safe in-memory storage for issue workflow entities.
 /// </summary>
-public sealed class InMemoryIssueRepository
+public sealed class InMemoryIssueRepository : IIssueRepository
 {
     private readonly object _lock = new();
     private readonly List<IssueResponse> _issues = new();

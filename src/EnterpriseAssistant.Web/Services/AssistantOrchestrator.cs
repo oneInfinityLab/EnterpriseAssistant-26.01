@@ -15,6 +15,7 @@ using EnterpriseAssistant.Plugins;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.ChatCompletion;
 
 /// <summary>
 /// Central orchestrator coordinating conversation memory, plugin routing,
@@ -31,7 +32,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
     private readonly IssuePlugin _issuePlugin;
     private readonly PocPlugin _pocPlugin;
     private readonly WeekendExclusionPlugin _weekendExclusionPlugin;
-    private readonly ActivityFeedService _activityFeedService;
+    private readonly IActivityFeedService _activityFeedService;
     private readonly ILogger<AssistantOrchestrator> _logger;
 
     private static readonly string[] KnowledgeSearchKeywords =
@@ -58,7 +59,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         IssuePlugin issuePlugin,
         PocPlugin pocPlugin,
         WeekendExclusionPlugin weekendExclusionPlugin,
-        ActivityFeedService activityFeedService,
+        IActivityFeedService activityFeedService,
         ILogger<AssistantOrchestrator> logger)
     {
         _kernelFactory = kernelFactory;
@@ -123,7 +124,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
             else
             {
                 var kernel = _kernelFactory.CreateKernel();
-                response = await InvokeKernelChatCompletionAsync(kernel, message, cancellationToken);
+                response = await InvokeKernelChatCompletionAsync(kernel, scopedSessionId, message, cancellationToken);
             }
 
             await StoreMessageAsync(scopedSessionId, "assistant", response);
@@ -494,12 +495,40 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };
     }
 
-    private static Task<string> InvokeKernelChatCompletionAsync(
+    private async Task<string> InvokeKernelChatCompletionAsync(
         Kernel kernel,
+        string scopedSessionId,
         string message,
         CancellationToken cancellationToken)
     {
-        // Wired fully to Semantic Kernel IChatCompletionService in Track P2.
-        return Task.FromResult($"Assistant (via Semantic Kernel) received: {message}");
+        var chatService = kernel.GetRequiredService<IChatCompletionService>();
+        var history = new ChatHistory(
+            "You are Enterprise Assistant, a concise, secure enterprise operations copilot. " +
+            "Help users with enterprise knowledge, support issues, POC requests, and weekend change exclusions.");
+
+        var conversation = await _conversationMemoryService.GetConversationAsync(scopedSessionId);
+        if (conversation is not null)
+        {
+            foreach (var turn in conversation.Messages.TakeLast(10))
+            {
+                if (turn.Role.Equals("assistant", StringComparison.OrdinalIgnoreCase))
+                {
+                    history.AddAssistantMessage(turn.Content);
+                }
+                else
+                {
+                    history.AddUserMessage(turn.Content);
+                }
+            }
+        }
+        else
+        {
+            history.AddUserMessage(message);
+        }
+
+        var reply = await chatService.GetChatMessageContentAsync(history, cancellationToken: cancellationToken);
+        return string.IsNullOrWhiteSpace(reply.Content)
+            ? "I did not receive a response from the language model. Please try again."
+            : reply.Content;
     }
 }

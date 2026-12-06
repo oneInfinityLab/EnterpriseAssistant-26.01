@@ -20,6 +20,13 @@ public sealed class DashboardController : ControllerBase
         _dashboardService = dashboardService;
     }
 
+    [HttpGet("summary")]
+    [ProducesResponseType(typeof(DashboardSummaryDto), StatusCodes.Status200OK)]
+    public ActionResult<DashboardSummaryDto> GetSummary()
+    {
+        return Ok(_dashboardService.GetSummary());
+    }
+
     [HttpGet("metrics")]
     [ProducesResponseType(typeof(DashboardMetricsResponse), StatusCodes.Status200OK)]
     public ActionResult<DashboardMetricsResponse> GetMetrics()

@@ -3,7 +3,6 @@ namespace EnterpriseAssistant.Plugins;
 using EnterpriseAssistant.Core.Interfaces;
 using EnterpriseAssistant.Core.Models;
 using EnterpriseAssistant.Infrastructure.Authentication;
-using EnterpriseAssistant.Infrastructure.Data;
 using System.Collections.Generic;
 using System.Security.Claims;
 
@@ -12,7 +11,7 @@ using System.Security.Claims;
 /// </summary>
 public sealed class PocPlugin : IPlugin
 {
-    private readonly InMemoryPocRepository _repository;
+    private readonly IPocRepository _repository;
     private readonly IUserContextService _userContextService;
 
     public string Name => nameof(PocPlugin);
@@ -28,7 +27,7 @@ public sealed class PocPlugin : IPlugin
         "customer"
     ];
 
-    public PocPlugin(InMemoryPocRepository repository, IUserContextService userContextService)
+    public PocPlugin(IPocRepository repository, IUserContextService userContextService)
     {
         _repository = repository;
         _userContextService = userContextService;

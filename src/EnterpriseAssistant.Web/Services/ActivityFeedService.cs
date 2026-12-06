@@ -3,12 +3,13 @@ namespace EnterpriseAssistant.Web.Services;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using EnterpriseAssistant.Core.Interfaces;
 using EnterpriseAssistant.Core.Models.Dashboard;
 
 /// <summary>
 /// Thread-safe in-memory activity feed service for operational monitoring.
 /// </summary>
-public sealed class ActivityFeedService
+public sealed class ActivityFeedService : IActivityFeedService
 {
     private const int MaxStoredActivities = 50;
     private readonly object _lock = new();

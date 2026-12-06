@@ -3,7 +3,6 @@ namespace EnterpriseAssistant.Plugins;
 using EnterpriseAssistant.Core.Interfaces;
 using EnterpriseAssistant.Core.Models;
 using EnterpriseAssistant.Infrastructure.Authentication;
-using EnterpriseAssistant.Infrastructure.Data;
 using System.Collections.Generic;
 using System.Security.Claims;
 
@@ -12,7 +11,7 @@ using System.Security.Claims;
 /// </summary>
 public sealed class WeekendExclusionPlugin : IPlugin
 {
-    private readonly InMemoryWeekendExclusionRepository _repository;
+    private readonly IWeekendExclusionRepository _repository;
     private readonly IUserContextService _userContextService;
 
     public string Name => nameof(WeekendExclusionPlugin);
@@ -28,7 +27,7 @@ public sealed class WeekendExclusionPlugin : IPlugin
         "deployment"
     ];
 
-    public WeekendExclusionPlugin(InMemoryWeekendExclusionRepository repository, IUserContextService userContextService)
+    public WeekendExclusionPlugin(IWeekendExclusionRepository repository, IUserContextService userContextService)
     {
         _repository = repository;
         _userContextService = userContextService;

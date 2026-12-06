@@ -3,7 +3,6 @@ namespace EnterpriseAssistant.Plugins;
 using EnterpriseAssistant.Core.Interfaces;
 using EnterpriseAssistant.Core.Models;
 using EnterpriseAssistant.Infrastructure.Authentication;
-using EnterpriseAssistant.Infrastructure.Data;
 using System.Collections.Generic;
 using System.Security.Claims;
 
@@ -12,7 +11,7 @@ using System.Security.Claims;
 /// </summary>
 public sealed class IssuePlugin : IPlugin
 {
-    private readonly InMemoryIssueRepository _repository;
+    private readonly IIssueRepository _repository;
     private readonly IUserContextService _userContextService;
 
     public string Name => nameof(IssuePlugin);
@@ -29,7 +28,7 @@ public sealed class IssuePlugin : IPlugin
         "problem"
     ];
 
-    public IssuePlugin(InMemoryIssueRepository repository, IUserContextService userContextService)
+    public IssuePlugin(IIssueRepository repository, IUserContextService userContextService)
     {
         _repository = repository;
         _userContextService = userContextService;

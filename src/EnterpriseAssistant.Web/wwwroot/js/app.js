@@ -590,20 +590,16 @@
         }
     }
 
-    // --- Dashboard Loaders (Visibility-Aware) ---
-    async function loadDashboardMetrics() {
-        const res = await fetch("/api/dashboard/metrics");
-        if (!res.ok) return;
-        const m = await res.json();
+    // --- Dashboard Renderers & Aggregated Summary Loader ---
+    function renderMetrics(m) {
+        if (!m) return;
         document.getElementById("issueCount").textContent = String(m.issueCount ?? 0);
         document.getElementById("pocCount").textContent = String(m.pocCount ?? 0);
         document.getElementById("weekendCount").textContent = String(m.weekendExclusionCount ?? 0);
     }
 
-    async function loadWorkflowAnalytics() {
-        const res = await fetch("/api/dashboard/workflow-analytics");
-        if (!res.ok) return;
-        const a = await res.json();
+    function renderAnalytics(a) {
+        if (!a) return;
         document.getElementById("analyticsTotal").textContent = `${a.totalRequests ?? 0} total`;
 
         const container = document.getElementById("workflowAnalytics");
@@ -639,14 +635,11 @@
         });
     }
 
-    async function loadRecentRequests() {
-        const res = await fetch("/api/dashboard/recent-requests");
-        if (!res.ok) return;
-        const list = await res.json();
+    function renderRecentRequests(list) {
         const container = document.getElementById("recentRequests");
         container.textContent = "";
 
-        if (!list.length) {
+        if (!list || !list.length) {
             const empty = document.createElement("li");
             empty.className = "empty-state";
             empty.textContent = "No workflow requests yet. Submit an Issue, POC, or Exclusion to see it here.";
@@ -686,14 +679,11 @@
         });
     }
 
-    async function loadPluginHealth() {
-        const res = await fetch("/api/dashboard/plugin-health");
-        if (!res.ok) return;
-        const plugins = await res.json();
+    function renderPluginHealth(plugins) {
         const container = document.getElementById("pluginHealth");
         container.textContent = "";
 
-        plugins.forEach(p => {
+        (plugins || []).forEach(p => {
             const li = document.createElement("li");
             const name = document.createElement("span");
             name.textContent = p.pluginName || "";
@@ -708,14 +698,11 @@
         });
     }
 
-    async function loadActivityFeed() {
-        const res = await fetch("/api/dashboard/activity-feed");
-        if (!res.ok) return;
-        const items = await res.json();
+    function renderActivityFeed(items) {
         const container = document.getElementById("activityLog");
         container.textContent = "";
 
-        if (!items.length) {
+        if (!items || !items.length) {
             const empty = document.createElement("li");
             empty.className = "empty-state";
             empty.textContent = "No activity recorded yet.";
@@ -733,13 +720,20 @@
         });
     }
 
-    function refreshDashboard() {
+    async function refreshDashboard() {
         if (document.hidden) return;
-        loadDashboardMetrics().catch(console.error);
-        loadWorkflowAnalytics().catch(console.error);
-        loadRecentRequests().catch(console.error);
-        loadPluginHealth().catch(console.error);
-        loadActivityFeed().catch(console.error);
+        try {
+            const res = await fetch("/api/dashboard/summary");
+            if (!res.ok) return;
+            const summary = await res.json();
+            renderMetrics(summary.metrics);
+            renderAnalytics(summary.analytics);
+            renderRecentRequests(summary.recentRequests);
+            renderPluginHealth(summary.pluginHealth);
+            renderActivityFeed(summary.activityFeed);
+        } catch (err) {
+            console.error("Failed to refresh dashboard summary", err);
+        }
     }
 
     function openMobileSidebar() {

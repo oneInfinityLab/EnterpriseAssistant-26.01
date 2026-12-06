@@ -1,8 +1,8 @@
 namespace EnterpriseAssistant.Web.Controllers;
 
+using EnterpriseAssistant.Core.Interfaces;
 using EnterpriseAssistant.Core.Models;
 using EnterpriseAssistant.Plugins;
-using EnterpriseAssistant.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -20,13 +20,13 @@ public sealed class WorkflowController : ControllerBase
     private readonly IssuePlugin _issuePlugin;
     private readonly PocPlugin _pocPlugin;
     private readonly WeekendExclusionPlugin _weekendPlugin;
-    private readonly ActivityFeedService _activityFeedService;
+    private readonly IActivityFeedService _activityFeedService;
 
     public WorkflowController(
         IssuePlugin issuePlugin,
         PocPlugin pocPlugin,
         WeekendExclusionPlugin weekendPlugin,
-        ActivityFeedService activityFeedService)
+        IActivityFeedService activityFeedService)
     {
         _issuePlugin = issuePlugin;
         _pocPlugin = pocPlugin;

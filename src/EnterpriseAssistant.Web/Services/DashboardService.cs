@@ -1,186 +1,135 @@
 ﻿namespace EnterpriseAssistant.Web.Services;
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using EnterpriseAssistant.Core.Interfaces;
 using EnterpriseAssistant.Core.Models;
 using EnterpriseAssistant.Core.Models.Dashboard;
-using EnterpriseAssistant.Infrastructure.Data;
+using EnterpriseAssistant.Infrastructure.AI;
 
 /// <summary>
-/// Business Logic:
-/// Provides workflow dashboard metrics for
-/// Enterprise Assistant monitoring panels.
-///
-/// Aggregates workflow information from the
-/// underlying repositories and prepares
-/// dashboard-friendly response models.
+/// Aggregates operational metrics, chronological request history,
+/// live plugin health, and analytics for the dashboard.
 /// </summary>
 public sealed class DashboardService
 {
-    private readonly InMemoryIssueRepository _issueRepository;
-    private readonly InMemoryPocRepository _pocRepository;
-    private readonly InMemoryWeekendExclusionRepository _weekendRepository;
-    private readonly ActivityFeedService _activityFeedService;
-    /// <summary>
-    /// Business Logic:
-    /// Creates a dashboard service capable of
-    /// aggregating workflow metrics from all
-    /// supported workflow repositories.
-    /// </summary>
+    private readonly IIssueRepository _issueRepository;
+    private readonly IPocRepository _pocRepository;
+    private readonly IWeekendExclusionRepository _weekendRepository;
+    private readonly IActivityFeedService _activityFeedService;
+    private readonly PluginRegistry _pluginRegistry;
+    private readonly AzureOpenAIService _azureOpenAIService;
+
     public DashboardService(
-        InMemoryIssueRepository issueRepository,
-        InMemoryPocRepository pocRepository,
-        InMemoryWeekendExclusionRepository weekendRepository, ActivityFeedService activityFeedService)
+        IIssueRepository issueRepository,
+        IPocRepository pocRepository,
+        IWeekendExclusionRepository weekendRepository,
+        IActivityFeedService activityFeedService,
+        PluginRegistry pluginRegistry,
+        AzureOpenAIService azureOpenAIService)
     {
         _issueRepository = issueRepository;
         _pocRepository = pocRepository;
         _weekendRepository = weekendRepository;
         _activityFeedService = activityFeedService;
+        _pluginRegistry = pluginRegistry;
+        _azureOpenAIService = azureOpenAIService;
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Retrieves current workflow metrics for
-    /// display within the Enterprise Assistant
-    /// dashboard experience.
-    ///
-    /// Metrics include:
-    /// - Total Issues
-    /// - Total POCs
-    /// - Total Weekend Exclusions
-    /// </summary>
+    public DashboardSummaryDto GetSummary()
+    {
+        return new DashboardSummaryDto
+        {
+            Metrics = GetMetrics(),
+            Analytics = GetWorkflowAnalytics(),
+            RecentRequests = GetRecentRequests(),
+            PluginHealth = GetPluginHealth(),
+            ActivityFeed = GetActivityFeed()
+        };
+    }
+
     public DashboardMetricsResponse GetMetrics()
     {
         return new DashboardMetricsResponse
         {
-            IssueCount =
-                _issueRepository.GetIssueCount(),
-
-            PocCount =
-                _pocRepository.GetPocCount(),
-
-            WeekendExclusionCount =
-                _weekendRepository.GetWeekendExclusionCount()
+            IssueCount = _issueRepository.GetIssueCount(),
+            PocCount = _pocRepository.GetPocCount(),
+            WeekendExclusionCount = _weekendRepository.GetWeekendExclusionCount()
         };
     }
-    /// <summary>
-    /// Business Logic:
-    /// Returns the most recent workflow
-    /// requests across all supported
-    /// enterprise workflow types.
-    /// </summary>
-    public IReadOnlyList<RecentRequestDto>
-    GetRecentRequests()
+
+    public IReadOnlyList<RecentRequestDto> GetRecentRequests()
     {
-        var requests =
-            new List<RecentRequestDto>();
+        var items = new List<(DateTime Timestamp, RecentRequestDto Dto)>();
 
         foreach (var issue in _issueRepository.GetAll())
         {
-            requests.Add(
-                new RecentRequestDto
-                {
-                    Type = "Issue",
-                    Id = issue.Id,
-                    Title = issue.Title
-                });
+            items.Add((issue.CreatedDate, new RecentRequestDto
+            {
+                Type = "Issue",
+                Id = issue.Id,
+                Title = issue.Title
+            }));
         }
 
         foreach (var poc in _pocRepository.GetAll())
         {
-            requests.Add(
-                new RecentRequestDto
-                {
-                    Type = "POC",
-                    Id = poc.Id,
-                    Title = poc.Title
-                });
+            items.Add((poc.RequestedDate, new RecentRequestDto
+            {
+                Type = "POC",
+                Id = poc.Id,
+                Title = poc.Title
+            }));
         }
 
-        foreach (var weekend in
-            _weekendRepository.GetAll())
+        foreach (var weekend in _weekendRepository.GetAll())
         {
-            requests.Add(
-                new RecentRequestDto
-                {
-                    Type = "Weekend",
-                    Id = weekend.Id,
-                    Title = weekend.ApplicationName
-                });
+            items.Add((weekend.RequestedDate, new RecentRequestDto
+            {
+                Type = "Weekend",
+                Id = weekend.Id,
+                Title = weekend.ApplicationName
+            }));
         }
 
-        return requests
-            .TakeLast(10)
-            .Reverse()
+        return items
+            .OrderByDescending(x => x.Timestamp)
+            .Take(10)
+            .Select(x => x.Dto)
             .ToList();
     }
-    /// <summary>
-    /// Business Logic:
-    /// Returns recent Enterprise Assistant
-    /// activity events for dashboard display.
-    /// </summary>
-    public IReadOnlyList<ActivityFeedItemDto>
-    GetActivityFeed()
+
+    public IReadOnlyList<ActivityFeedItemDto> GetActivityFeed()
     {
-        return _activityFeedService
-            .GetActivities();
+        return _activityFeedService.GetActivities();
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Returns operational health information
-    /// for registered Enterprise Assistant plugins.
-    /// </summary>
-    public IReadOnlyList<PluginHealthDto>
-    GetPluginHealth()
+    public IReadOnlyList<PluginHealthDto> GetPluginHealth()
     {
-        return
-        [
-            new PluginHealthDto
-        {
-            PluginName = "Knowledge Search",
-            Status = "Healthy"
-        },
+        var health = _pluginRegistry.GetPlugins()
+            .Select(plugin => new PluginHealthDto
+            {
+                PluginName = plugin.Name,
+                Status = "Healthy"
+            })
+            .ToList();
 
-        new PluginHealthDto
+        health.Add(new PluginHealthDto
         {
-            PluginName = "Issue Plugin",
-            Status = "Healthy"
-        },
+            PluginName = "Azure OpenAI",
+            Status = _azureOpenAIService.IsEnabled() ? "Healthy" : "Demo Mode"
+        });
 
-        new PluginHealthDto
-        {
-            PluginName = "POC Plugin",
-            Status = "Healthy"
-        },
-
-        new PluginHealthDto
-        {
-            PluginName = "Weekend Exclusion",
-            Status = "Healthy"
-        }
-        ];
+        return health;
     }
-    /// <summary>
-    /// Business Logic:
-    /// Generates workflow analytics from
-    /// repository-backed workflow data.
-    /// </summary>
-    public WorkflowAnalyticsDto
-    GetWorkflowAnalytics()
+
+    public WorkflowAnalyticsDto GetWorkflowAnalytics()
     {
-        var issueCount =
-            _issueRepository.GetIssueCount();
-
-        var pocCount =
-            _pocRepository.GetPocCount();
-
-        var weekendCount =
-            _weekendRepository
-                .GetWeekendExclusionCount();
-
-        var total =
-            issueCount +
-            pocCount +
-            weekendCount;
+        var issueCount = _issueRepository.GetIssueCount();
+        var pocCount = _pocRepository.GetPocCount();
+        var weekendCount = _weekendRepository.GetWeekendExclusionCount();
+        var total = issueCount + pocCount + weekendCount;
 
         if (total == 0)
         {
@@ -191,38 +140,20 @@ public sealed class DashboardService
             };
         }
 
-        var workflowCounts =
-            new Dictionary<string, int>
-            {
-                ["Issue"] = issueCount,
-                ["POC"] = pocCount,
-                ["Weekend"] = weekendCount
-            };
+        var workflowCounts = new Dictionary<string, int>
+        {
+            ["Issue"] = issueCount,
+            ["POC"] = pocCount,
+            ["Weekend"] = weekendCount
+        };
 
         return new WorkflowAnalyticsDto
         {
             TotalRequests = total,
-
-            MostUsedWorkflow =
-                workflowCounts
-                    .OrderByDescending(x => x.Value)
-                    .First()
-                    .Key,
-
-            IssuePercentage =
-                Math.Round(
-                    issueCount * 100.0 / total,
-                    2),
-
-            PocPercentage =
-                Math.Round(
-                    pocCount * 100.0 / total,
-                    2),
-
-            WeekendPercentage =
-                Math.Round(
-                    weekendCount * 100.0 / total,
-                    2)
+            MostUsedWorkflow = workflowCounts.OrderByDescending(x => x.Value).First().Key,
+            IssuePercentage = Math.Round(issueCount * 100.0 / total, 2),
+            PocPercentage = Math.Round(pocCount * 100.0 / total, 2),
+            WeekendPercentage = Math.Round(weekendCount * 100.0 / total, 2)
         };
     }
 }
