@@ -2,75 +2,37 @@
 
 ## Completed
 
-### v1.0 - Demo Working
+### v1.0 – v1.3 (Initial Prototype)
+- Chat UI, Plugin Navigation, Knowledge Search
+- Workflow API Layer (`WorkflowController`) & In-Memory Repositories
+- Initial Plugin Dashboard & Metrics
 
-* Chat UI
-* Plugin Navigation
-* Knowledge Search
+### v2.0.0-p0-security (Track P0 — Security & Stability Hardening)
+- Global `[Authorize]` fallback policy & dev-only `DemoAuthenticationHandler`
+- Full DOM XSS elimination (`textContent` builders + CSP & security headers)
+- `Microsoft.Identity.Web 4.18.0` upgrade (**0 CVEs**, **0 build warnings**)
+- Scoped `async` `AssistantOrchestrator` with per-user session isolation & immutable Entra `oid` ownership
+- Thread-safe repositories & `ActivityFeedService`, DataAnnotations validation, CSRF token endpoint, rate limiting, `index.html` Linux casing fix
 
-### v1.1 - Activity Panel & Workflow Tracking
+### v2.1.0-p1-ux-refactor (Track P1 — UX/UI Redesign)
+- Self-contained responsive CSS design system (zero external CDN)
+- Live-verified fixes for all broken interactions (`Clear Session`, `Knowledge Search`, active nav, Activity Feed, Cancel buttons, `/favicon.svg`)
+- Full implementation of 6 UX psychology principles (`Smart Defaults`, `Goal Gradient`, `Reciprocity`, `IKEA Effect`, `Loss Aversion`, `Anchoring & Contrast`)
 
-* Activity Timeline
-* Workflow Visibility
-* Session Tracking
+### v2.2.0-p2-architecture (Track P2 — Clean Architecture & Real AI Orchestration)
+- Core repository & activity interfaces (DIP)
+- Real Semantic Kernel `IChatCompletionService` with conversation history (plus Demo Mode fallback)
+- Live `PluginRegistry` + Azure OpenAI health reporting & chronological recent requests sorting
+- Aggregated `GET /api/dashboard/summary` endpoint (80% reduction in polling requests)
 
-### v1.2 - Workflow API Layer
-
-* WorkflowController
-* Issue API
-* POC API
-* Weekend Exclusion API
-* Swagger Integration
-* Repository-backed Workflows
-
-### v1.3 - Plugin Dashboard
-
-* Workflow Metrics Dashboard
-* Recent Requests Panel
-* Plugin Health Monitoring
-* Activity Feed Dashboard
-* Workflow Analytics
-* Dashboard Auto Refresh
+### v2.3.0-p3-quality (Track P3 — Tests, Docs & Repo Hygiene)
+- Comprehensive xUnit + `WebApplicationFactory` integration & isolation test suite
+- Complete `README.md`, `docs/ARCHITECTURE.md`, `docs/LEARNING-GUIDE.md`, `docs/DECISIONS-AND-LOG.md`, and `docs/PROMPTS-RECORD.md`
+- Consolidated `develop` and `main` branches
 
 ---
 
-## Next Milestone
-
-### v1.4 - Operational Insights
-
-Planned:
-
-* Plugin execution analytics
-* Workflow success/failure tracking
-* Dashboard visualizations
-* Operational reporting
-* Workflow trend analysis
-
----
-
-## Future
-
-### v1.5 - Semantic Kernel Integration
-
-* Function Calling
-* Plugin Orchestration
-* Intent Routing
-
-### v2.0 - Enterprise Assistant Platform
-
-* Azure OpenAI
-* RAG Knowledge Search
-* Entra ID
-* Multi-workflow orchestration
-* Operational Dashboards
-
----
-
-## Last Completed Phase
-
-P6.5 - Workflow Analytics
-
-Status: Complete
-
-Ready To Start:
-v1.4 Operational Insights
+## Next Milestones
+- **V2:** Real Azure VM Plugin + persistent database layer (EF Core / PostgreSQL or Azure SQL)
+- **V3:** Ariba Plugin + SharePoint / Azure AI Search RAG
+- **V4:** Microsoft Teams Bot integration
