@@ -119,6 +119,7 @@ builder.Services.AddSingleton<WeekendExclusionPlugin>();
 builder.Services.AddSingleton<AzureVmPlugin>();
 builder.Services.AddSingleton<PluginRegistry>();
 builder.Services.AddSingleton<DashboardService>();
+builder.Services.AddSingleton<AdaptiveCardBuilder>();
 
 builder.Services.AddControllers();
 

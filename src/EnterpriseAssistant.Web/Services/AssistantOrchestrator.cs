@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
+using Microsoft.SemanticKernel.Connectors.OpenAI;
 
 /// <summary>
 /// Central orchestrator coordinating conversation memory, plugin routing,
@@ -127,7 +128,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
             else
             {
                 var kernel = _kernelFactory.CreateKernel();
-                response = await InvokeKernelChatCompletionAsync(kernel, scopedSessionId, message, cancellationToken);
+                response = await InvokeKernelChatCompletionAsync(kernel, scopedSessionId, message, user, cancellationToken);
             }
 
             await StoreMessageAsync(scopedSessionId, "assistant", response);
@@ -563,12 +564,24 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         Kernel kernel,
         string scopedSessionId,
         string message,
+        ClaimsPrincipal user,
         CancellationToken cancellationToken)
     {
+        var toolset = new UserScopedEnterpriseTools(
+            user,
+            _issuePlugin,
+            _pocPlugin,
+            _weekendExclusionPlugin,
+            _azureVmPlugin,
+            _knowledgeSearchPlugin,
+            _activityFeedService);
+
+        kernel.Plugins.AddFromObject(toolset, "EnterpriseOps");
+
         var chatService = kernel.GetRequiredService<IChatCompletionService>();
         var history = new ChatHistory(
             "You are Enterprise Assistant, a concise, secure enterprise operations copilot. " +
-            "Help users with enterprise knowledge, support issues, POC requests, and weekend change exclusions.");
+            "Use the registered EnterpriseOps tools to search knowledge or execute user-requested workflows.");
 
         var conversation = await _conversationMemoryService.GetConversationAsync(scopedSessionId);
         if (conversation is not null)
@@ -590,7 +603,17 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
             history.AddUserMessage(message);
         }
 
-        var reply = await chatService.GetChatMessageContentAsync(history, cancellationToken: cancellationToken);
+        var settings = new OpenAIPromptExecutionSettings
+        {
+            FunctionChoiceBehavior = FunctionChoiceBehavior.Auto()
+        };
+
+        var reply = await chatService.GetChatMessageContentAsync(
+            history,
+            executionSettings: settings,
+            kernel: kernel,
+            cancellationToken: cancellationToken);
+
         return string.IsNullOrWhiteSpace(reply.Content)
             ? "I did not receive a response from the language model. Please try again."
             : reply.Content;
