@@ -1,4 +1,4 @@
-﻿namespace EnterpriseAssistant.Core.Models.Dashboard;
+namespace EnterpriseAssistant.Core.Models.Dashboard;
 
 public sealed class WorkflowAnalyticsDto
 {

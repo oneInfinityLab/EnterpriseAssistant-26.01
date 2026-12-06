@@ -146,7 +146,7 @@ if (!persistenceProvider.Equals("InMemory", StringComparison.OrdinalIgnoreCase))
 {
     var dbFactory = app.Services.GetRequiredService<IDbContextFactory<EnterpriseAssistantDbContext>>();
     using var db = dbFactory.CreateDbContext();
-    db.Database.EnsureCreated();
+    db.Database.Migrate();
 }
 
 var pluginRegistry = app.Services.GetRequiredService<PluginRegistry>();

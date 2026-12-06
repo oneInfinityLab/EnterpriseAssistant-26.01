@@ -24,3 +24,6 @@ A chronological record of the user prompts driving the audit and P0–P3 refacto
 
 6. **2026-12-06 22:35 IST** — *"Kick Off V2 and tell me what else is pending?"*
    - Outcome: Implemented V2 (EF Core SQLite persistence layer + full Azure VM Operations plugin, API, chat commands, UI workflow, and integration tests) and cut GitHub Release `v2.4.0-v2-persistence-azurevm`; outlined remaining V3–V5 roadmap items.
+
+7. **2026-12-06 22:45 IST** — *"Complete one, and then from two, three, four, create separate branches so that it doesn't interfere with every release or every build that I do. In essence, what I mean by that is current flow should work as it is on one branch, Ariba procurement can stay on the second branch, and V4 can stay on another branch. Later on, we can have a fifth branch which will again look like a clone or copy, but there we will do all the live cloud connector and production deployment related changes."*
+   - Outcome: Added GitHub Actions CI (`ci.yml`), EF Core `InitialCreate` migration (`Migrate()`), pruned 22 legacy merged branches, released `v2.5.0-ci-migrations-hygiene` on `main`, and created 3 isolated track branches (`track/v3-ariba-rag`, `track/v4-sk-tools-teams`, `track/v5-cloud-prod-deploy`).

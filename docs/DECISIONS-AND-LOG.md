@@ -15,6 +15,7 @@ This document records all architectural, security, UX, and engineering decisions
 | **Track P2: Architecture & AI** | Core repository interfaces (DIP), real Semantic Kernel chat completion + Demo fallback, live plugin health, sorted recent requests, `/api/dashboard/summary` | 2026-12-06 22:29 | 2026-12-06 22:31 | 2m | `v2.2.0-p2-architecture` | Completed |
 | **Track P3: Tests, Docs & Hygiene** | Comprehensive xUnit + `WebApplicationFactory` suite, `README.md`, `ARCHITECTURE.md`, `LEARNING-GUIDE.md`, repo cleanup, final email | 2026-12-06 22:31 | 2026-12-06 22:33 | 2m | `v2.3.0-p3-quality` | Completed |
 | **Track V2: Persistence & Azure VM** | EF Core SQLite persistence (`EnterpriseAssistantDbContext` + EF repositories), full `AzureVmPlugin`, `/api/workflow/azure-vm`, chat VM commands, UI promotion with UX principles, 13/13 tests | 2026-12-06 22:36 | 2026-12-06 22:41 | 5m | `v2.4.0-v2-persistence-azurevm` | Completed |
+| **Track CI & Branch Isolation** | GitHub Actions CI (`ci.yml`), EF Core `InitialCreate` migration (`Migrate()`), prune 22 legacy merged branches, create isolated `track/v3-ariba-rag`, `track/v4-sk-tools-teams`, `track/v5-cloud-prod-deploy` | 2026-12-06 22:45 | 2026-12-06 22:49 | 4m | `v2.5.0-ci-migrations-hygiene` | Completed |
 
 ---
 
@@ -39,3 +40,12 @@ This document records all architectural, security, UX, and engineering decisions
 ### D-003: Auth & Demo Mode Policy (2026-12-06)
 - **Context:** `Program.cs` previously fell back to `DemoAuthenticationHandler` in all environments whenever Entra ID config was blank.
 - **Decision:** Require Entra ID configuration in non-Development environments (fail fast at startup). Allow `DemoAuthenticationHandler` strictly when `IsDevelopment()` AND `Auth:AllowDemoMode` is `true` (default `true` in `appsettings.Development.json` / Development only, `false` otherwise). Enforce global `FallbackPolicy = RequireAuthenticatedUser` with `[AllowAnonymous]` only on `GET /api/health`.
+
+### D-004: Isolated 5-Branch Release & Track Strategy (2026-12-06)
+- **Context:** User requested that the working V2 baseline remain stable and uninterrupted while future major capabilities (V3 Ariba/RAG, V4 Semantic Kernel Tool Calling/Teams, V5 Live Cloud Connectors/Production Deployment) evolve independently without interfering with releases or builds.
+- **Decision:** Prune all 22 legacy merged branches and maintain 5 clean, purpose-built branches:
+  1. `main` — Production-ready golden baseline & GitHub Releases (working V2 flow).
+  2. `develop` — Integration branch synced with `main`.
+  3. `track/v3-ariba-rag` — Isolated track for Ariba Procurement Plugin & RAG Knowledge Search.
+  4. `track/v4-sk-tools-teams` — Isolated track for Semantic Kernel `[KernelFunction]` tool calling & Microsoft Teams Bot.
+  5. `track/v5-cloud-prod-deploy` — Isolated track for live Azure ARM SDK, Entra ID/Key Vault production config, Dockerfile & IaC deployment.

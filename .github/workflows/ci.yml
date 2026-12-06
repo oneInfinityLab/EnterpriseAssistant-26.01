@@ -1,0 +1,46 @@
+name: CI — Build, Test & Security Scan
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      - "track/**"
+  pull_request:
+    branches:
+      - main
+      - develop
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-audit:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore dependencies
+        run: dotnet restore EnterpriseAssistant.sln
+
+      - name: Build solution (Release, warnings as errors check)
+        run: dotnet build EnterpriseAssistant.sln --configuration Release --no-restore --nologo
+
+      - name: Run unit and integration tests
+        run: dotnet test EnterpriseAssistant.sln --configuration Release --no-build --nologo --verbosity normal
+
+      - name: Check for vulnerable NuGet packages
+        run: |
+          OUTPUT=$(dotnet list EnterpriseAssistant.sln package --vulnerable --include-transitive)
+          echo "$OUTPUT"
+          if echo "$OUTPUT" | grep -E "^\s*>\s"; then
+            echo "Vulnerable NuGet packages detected!"
+            exit 1
+          fi

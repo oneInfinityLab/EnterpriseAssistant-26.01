@@ -1,4 +1,4 @@
-﻿namespace EnterpriseAssistant.Core.Models;
+namespace EnterpriseAssistant.Core.Models;
 
 public sealed class DashboardMetricsResponse
 {
