@@ -10,9 +10,9 @@ This document records all architectural, security, UX, and engineering decisions
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Pre-Work / Audit** | Repo clone, branch topology, static/security/dependency audit, live browser UI audit, `AUDIT-REPORT.md`, Email #1 | 2026-12-06 21:55 | 2026-12-06 22:15 | ~20m | — (`5502c0e`) | Completed |
 | **Track 0: Consolidation** | Fast-forward `develop` & `main` to audited baseline, initialize decision & prompt logs | 2026-12-06 22:15 | 2026-12-06 22:16 | 1m | — (`d81a819`) | Completed |
-| **Track P0: Security & Stability** | Global auth, dev-only Demo Auth, XSS elimination, NuGet upgrades, per-user sessions & identity, thread-safety, DTO validation, CSRF, headers, `index.html` fix | 2026-12-06 22:16 | 2026-12-06 22:22 | 6m | `v2.0.0-p0-security` | Completed |
-| **Track P1: UX/UI Redesign** | Responsive layout, fix all live UI bugs, apply 6 UX psychology principles (`2TlIg3VokY8`), WCAG AA basics, live browser verification | 2026-12-06 22:22 | *In Progress* | — | `v2.1.0-p1-ux-refactor` | In Progress |
-| **Track P2: Architecture & AI** | Core repository interfaces (DIP), real Semantic Kernel chat completion + Demo fallback, live plugin health, sorted recent requests, `/api/dashboard/summary` | *Pending* | — | — | `v2.2.0-p2-architecture` | Pending |
+| **Track P0: Security & Stability** | Global auth, dev-only Demo Auth, XSS elimination, NuGet upgrades, per-user sessions & identity, thread-safety, DTO validation, CSRF, headers, `index.html` fix | 2026-12-06 22:16 | 2026-12-06 22:21 | 5m | `v2.0.0-p0-security` | Completed |
+| **Track P1: UX/UI Redesign** | Responsive layout, fix all live UI bugs, apply 6 UX psychology principles (`2TlIg3VokY8`), WCAG AA basics, live browser verification | 2026-12-06 22:21 | 2026-12-06 22:29 | 8m | `v2.1.0-p1-ux-refactor` | Completed |
+| **Track P2: Architecture & AI** | Core repository interfaces (DIP), real Semantic Kernel chat completion + Demo fallback, live plugin health, sorted recent requests, `/api/dashboard/summary` | 2026-12-06 22:29 | *In Progress* | — | `v2.2.0-p2-architecture` | In Progress |
 | **Track P3: Tests, Docs & Hygiene** | Comprehensive xUnit + `WebApplicationFactory` suite, `README.md`, `ARCHITECTURE.md`, `LEARNING-GUIDE.md`, repo cleanup, final email | *Pending* | — | — | `v2.3.0-p3-quality` | Pending |
 
 ---

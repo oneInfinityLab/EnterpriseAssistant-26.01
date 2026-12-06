@@ -1,4 +1,4 @@
-﻿namespace EnterpriseAssistant.Web.Controllers;
+namespace EnterpriseAssistant.Web.Controllers;
 
 using System.Collections.Generic;
 using EnterpriseAssistant.Core.Models;

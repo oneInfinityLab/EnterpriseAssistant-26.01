@@ -1,316 +1,367 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Enterprise Assistant</title>
-
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.7/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link href="/css/site.css" rel="stylesheet">
 </head>
-
 <body>
+    <div class="app-shell" id="appShell">
+        <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
 
-    <div class="app-shell">
-
-        <aside class="sidebar">
-
-            <div class="brand">
-                Enterprise Assistant
+        <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+            <div class="sidebar-header">
+                <div class="brand">
+                    <span class="brand-mark" aria-hidden="true">EA</span>
+                    <div class="brand-text">
+                        <span class="brand-title">Enterprise Assistant</span>
+                        <span class="brand-sub">Operations Copilot</span>
+                    </div>
+                </div>
+                <button id="btnCloseSidebar" class="icon-btn mobile-only" type="button" aria-label="Close navigation menu">✕</button>
             </div>
 
-            <div class="nav-section">
-
-                <button id="btnChat" class="nav-btn active">
-                    Chat Assistant
+            <div class="nav-group">
+                <div class="nav-label">Workspace</div>
+                <button id="btnChat" class="nav-btn active" type="button" data-view="chat">
+                    <span class="nav-btn-label">Chat Assistant</span>
                 </button>
-
-                <!-- Business Workflows -->
-
-                <button id="btnKnowledge" class="nav-btn">
-                    Knowledge Search
+                <button id="btnKnowledge" class="nav-btn" type="button" data-view="knowledge">
+                    <span class="nav-btn-label">Knowledge Search</span>
                 </button>
-
-                <button id="btnIssue" class="nav-btn">
-                    Raise Issue
-                </button>
-
-                <button id="btnPoc" class="nav-btn">
-                    Request POC
-                </button>
-
-                <button id="btnWeekend" class="nav-btn">
-                    Weekend Exclusions
-                </button>
-
-                <button id="btnAzureVm" class="nav-btn">
-                    Azure VM Actions
-                </button>
-
-                <button id="btnAriba" class="nav-btn">
-                    Ariba Operations
-                </button>
-
             </div>
 
+            <div class="nav-group" id="pinnedGroup" hidden>
+                <div class="nav-label">Pinned Workflows</div>
+                <div id="pinnedNavList"></div>
+            </div>
+
+            <div class="nav-group">
+                <div class="nav-label">Workflows</div>
+                <div class="nav-row">
+                    <button id="btnIssue" class="nav-btn" type="button" data-view="issueForm">
+                        <span class="nav-btn-label">Raise Issue</span>
+                    </button>
+                    <button class="pin-btn" type="button" data-pin="issueForm" title="Pin Raise Issue" aria-label="Pin Raise Issue">☆</button>
+                </div>
+                <div class="nav-row">
+                    <button id="btnPoc" class="nav-btn" type="button" data-view="pocForm">
+                        <span class="nav-btn-label">Request POC</span>
+                    </button>
+                    <button class="pin-btn" type="button" data-pin="pocForm" title="Pin Request POC" aria-label="Pin Request POC">☆</button>
+                </div>
+                <div class="nav-row">
+                    <button id="btnWeekend" class="nav-btn" type="button" data-view="weekendForm">
+                        <span class="nav-btn-label">Weekend Exclusions</span>
+                    </button>
+                    <button class="pin-btn" type="button" data-pin="weekendForm" title="Pin Weekend Exclusions" aria-label="Pin Weekend Exclusions">☆</button>
+                </div>
+            </div>
+
+            <div class="nav-group">
+                <div class="nav-label">Upcoming Integrations</div>
+                <button id="btnAzureVm" class="nav-btn nav-btn-muted" type="button">
+                    <span class="nav-btn-label">Azure VM Actions</span>
+                    <span class="pill-soon">V2</span>
+                </button>
+                <button id="btnAriba" class="nav-btn nav-btn-muted" type="button">
+                    <span class="nav-btn-label">Ariba Operations</span>
+                    <span class="pill-soon">V3</span>
+                </button>
+            </div>
         </aside>
 
         <main class="main-panel">
-
-            <div class="topbar">
-
-                <div>
-                    <h2>Enterprise Assistant</h2>
-                    <span class="env-badge">
-                        DEV
-                    </span>
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button id="btnOpenSidebar" class="icon-btn mobile-only" type="button" aria-label="Open navigation menu">☰</button>
+                    <h1 id="workspaceHeading" class="workspace-heading">Chat Assistant</h1>
+                    <span id="envBadge" class="env-badge">Loading</span>
                 </div>
 
-                <div>
-                    Demo User
-                </div>
-                <button id="btnClearChat"
-                        class="btn btn-outline-secondary btn-sm">
-                    Clear Session
-                </button>
-            </div>
-
-            <div class="chat-container">
-
-                <div id="messages" class="messages">
-
-                    <div class="assistant-msg">
-                        Hello Dikshant 👋
-
-                        I can help with:
-
-                        • Issues
-                        • POCs
-                        • Weekend Exclusions
-                        • Azure VM Actions
-                        • Ariba Operations
-                        • Knowledge Search
+                <div class="topbar-right">
+                    <div class="user-chip" id="userChip" title="Authenticated identity">
+                        <span class="user-avatar" id="userAvatar" aria-hidden="true">?</span>
+                        <span class="user-name" id="userName">Loading...</span>
                     </div>
-
-                </div>
-                <!-- Workflow Container -->
-                <div id="workflowContainer" class="workflow-container d-none">
-
-                    <div id="issueForm" class="workflow-form d-none">
-
-                        <h5>Raise Issue</h5>
-
-                        <input id="issueTitle"
-                               class="form-control mb-2"
-                               placeholder="Issue Title" />
-
-                        <textarea id="issueDescription"
-                                  class="form-control mb-2"
-                                  rows="3"
-                                  placeholder="Issue Description"></textarea>
-
-                        <select id="issuePriority"
-                                class="form-select mb-2">
-
-                            <option>Low</option>
-                            <option>Medium</option>
-                            <option>High</option>
-
-                        </select>
-
-                        <button id="submitIssueBtn"
-                                class="btn btn-primary">
-                            Submit Issue
-                        </button>
-
-                    </div>
-
-                    <div id="pocForm" class="workflow-form d-none">
-
-                        <h5>Request POC</h5>
-
-                        <input id="pocName"
-                               class="form-control mb-2"
-                               placeholder="POC Name" />
-
-                        <input id="pocCustomer"
-                               class="form-control mb-2"
-                               placeholder="Customer Name" />
-
-                        <textarea id="pocBusinessNeed"
-                                  class="form-control mb-2"
-                                  rows="3"
-                                  placeholder="Business Need"></textarea>
-
-                        <button id="submitPoc"
-                                class="btn btn-success">
-                            Submit POC
-                        </button>
-
-                    </div>
-
-                    <div id="weekendForm" class="workflow-form d-none">
-
-                        <h5>Weekend Exclusion</h5>
-
-                        <input id="changeRequest"
-                               class="form-control mb-2"
-                               placeholder="Change Request Number" />
-
-                        <input id="applicationName"
-                               class="form-control mb-2"
-                               placeholder="Application Name" />
-
-                        <input id="weekendDate"
-                               type="date"
-                               class="form-control mb-2" />
-
-                        <textarea id="weekendReason"
-                                  class="form-control mb-2"
-                                  rows="3"
-                                  placeholder="Justification"></textarea>
-
-                        <button id="submitWeekend"
-                                class="btn btn-warning">
-                            Submit Exclusion
-                        </button>
-
-                    </div>
-
-                </div>
-                <div class="input-row">
-
-                    <input id="messageInput"
-                           class="form-control"
-                           placeholder="Ask something..." />
-
-                    <button id="sendButton"
-                            class="btn btn-primary">
-                        Send
+                    <button id="btnToggleInsights" class="btn btn-ghost btn-sm" type="button" aria-expanded="true">
+                        Insights
                     </button>
-
+                    <button id="btnClearChat" class="btn btn-outline btn-sm" type="button">
+                        Clear Session
+                    </button>
                 </div>
+            </header>
 
+            <!-- Goal Gradient: Workspace Readiness Bar (never starts at 0%) -->
+            <section class="readiness-strip" id="readinessStrip" aria-label="Workspace readiness progress">
+                <div class="readiness-header">
+                    <div class="readiness-text">
+                        <strong>Workspace Ready</strong>
+                        <span id="readinessSummary">2 of 4 steps complete — Identity verified &amp; plugins active</span>
+                    </div>
+                    <div class="readiness-meta">
+                        <span id="readinessPercent" class="readiness-percent">50%</span>
+                        <button id="btnDismissReadiness" class="icon-btn icon-btn-sm" type="button" aria-label="Hide readiness bar" title="Hide">✕</button>
+                    </div>
+                </div>
+                <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" id="readinessProgressBar">
+                    <div class="progress-fill" id="readinessProgressFill" style="width: 50%"></div>
+                </div>
+            </section>
+
+            <!-- Loss Aversion: Unsaved draft guard banner -->
+            <div id="unsavedGuard" class="guard-banner" role="alert" hidden>
+                <span id="unsavedGuardText">You have unsaved changes in your form. Discard them?</span>
+                <div class="guard-actions">
+                    <button id="btnKeepEditing" class="btn btn-outline btn-sm" type="button">Keep Editing</button>
+                    <button id="btnDiscardDraft" class="btn btn-danger btn-sm" type="button">Discard Draft</button>
+                </div>
             </div>
 
+            <div class="workspace-body">
+                <!-- Instant Knowledge Search Panel (Reciprocity: immediate value on click) -->
+                <section id="knowledgePanel" class="surface-card" hidden aria-label="Knowledge Search">
+                    <div class="surface-header">
+                        <div>
+                            <h2>Knowledge Search</h2>
+                            <p class="muted-text">Instant runbooks and enterprise policies — click a topic or type a query.</p>
+                        </div>
+                        <button class="btn btn-ghost btn-sm close-panel-btn" type="button" aria-label="Close Knowledge Search">Close</button>
+                    </div>
+                    <div class="inline-search-row">
+                        <label class="sr-only" for="knowledgeQueryInput">Search enterprise knowledge</label>
+                        <input id="knowledgeQueryInput" class="field-input" type="search" placeholder="Search policies, VPN, Azure VM, Ariba, POC..." />
+                        <button id="btnRunKnowledge" class="btn btn-primary" type="button">Search</button>
+                    </div>
+                    <div class="chip-row" aria-label="Popular knowledge topics">
+                        <button class="chip-btn" type="button" data-knowledge-topic="issue">Issue Runbook</button>
+                        <button class="chip-btn" type="button" data-knowledge-topic="poc">POC Guidelines</button>
+                        <button class="chip-btn" type="button" data-knowledge-topic="weekend">Weekend Change Policy</button>
+                        <button class="chip-btn" type="button" data-knowledge-topic="azure vm">Azure VM Policy</button>
+                        <button class="chip-btn" type="button" data-knowledge-topic="ariba">Ariba Procurement</button>
+                    </div>
+                </section>
+
+                <!-- Workflow Forms Container -->
+                <section id="workflowContainer" class="surface-card" hidden aria-label="Workflow submission form">
+                    <!-- Raise Issue Form -->
+                    <form id="issueForm" class="workflow-form" hidden novalidate>
+                        <div class="surface-header">
+                            <div>
+                                <h2>Raise Issue</h2>
+                                <p class="muted-text">Priority defaults to Medium. Submit to log &amp; track immediately.</p>
+                            </div>
+                            <div class="form-header-actions">
+                                <span class="completion-pill" id="issueProgressPill">1 / 2 ready</span>
+                                <button class="btn btn-ghost btn-sm close-panel-btn" type="button">Cancel</button>
+                            </div>
+                        </div>
+
+                        <div id="issueFormError" class="inline-error" role="alert" hidden></div>
+
+                        <div class="field-group">
+                            <label class="field-label" for="issueTitle">Issue Title <span class="req">*</span></label>
+                            <input id="issueTitle" class="field-input" type="text" required minlength="3" maxlength="200" placeholder="e.g., VPN authentication timeout for EMEA users" />
+                        </div>
+
+                        <div class="field-row">
+                            <div class="field-group">
+                                <label class="field-label" for="issuePriority">Priority <span class="req">*</span></label>
+                                <select id="issuePriority" class="field-select">
+                                    <option value="Low">Low — Standard queue</option>
+                                    <option value="Medium" selected>Medium — Recommended default</option>
+                                    <option value="High">High — SLA priority</option>
+                                    <option value="Critical">Critical — Immediate attention</option>
+                                </select>
+                            </div>
+                            <div class="field-group">
+                                <label class="field-label" for="issueRequester">Requester</label>
+                                <input id="issueRequester" class="field-input" type="text" readonly />
+                            </div>
+                        </div>
+
+                        <div class="field-group">
+                            <label class="field-label" for="issueDescription">Description</label>
+                            <textarea id="issueDescription" class="field-textarea" rows="3" maxlength="2000" placeholder="Impact, affected systems, and steps to reproduce..."></textarea>
+                        </div>
+
+                        <div class="form-footer">
+                            <button type="button" class="btn btn-ghost btn-sm prefill-chat-btn" data-target="issueTitle">Use last chat message</button>
+                            <div class="form-footer-right">
+                                <button type="button" class="btn btn-outline close-panel-btn">Cancel</button>
+                                <button id="submitIssueBtn" type="submit" class="btn btn-primary">Submit Issue</button>
+                            </div>
+                        </div>
+                    </form>
+
+                    <!-- Request POC Form -->
+                    <form id="pocForm" class="workflow-form" hidden novalidate>
+                        <div class="surface-header">
+                            <div>
+                                <h2>Request POC</h2>
+                                <p class="muted-text">Submit a Proof of Concept request for presales or engineering review.</p>
+                            </div>
+                            <div class="form-header-actions">
+                                <span class="completion-pill" id="pocProgressPill">0 / 1 ready</span>
+                                <button class="btn btn-ghost btn-sm close-panel-btn" type="button">Cancel</button>
+                            </div>
+                        </div>
+
+                        <div id="pocFormError" class="inline-error" role="alert" hidden></div>
+
+                        <div class="field-row">
+                            <div class="field-group">
+                                <label class="field-label" for="pocName">POC Title <span class="req">*</span></label>
+                                <input id="pocName" class="field-input" type="text" required minlength="3" maxlength="200" placeholder="e.g., Enterprise Copilot RAG Pilot" />
+                            </div>
+                            <div class="field-group">
+                                <label class="field-label" for="pocCustomer">Customer / Business Unit</label>
+                                <input id="pocCustomer" class="field-input" type="text" maxlength="150" placeholder="e.g., Contoso Global Retail" />
+                            </div>
+                        </div>
+
+                        <div class="field-group">
+                            <label class="field-label" for="pocBusinessNeed">Business Justification</label>
+                            <textarea id="pocBusinessNeed" class="field-textarea" rows="3" maxlength="2000" placeholder="Expected outcomes, success criteria, and target timeline..."></textarea>
+                        </div>
+
+                        <div class="form-footer">
+                            <button type="button" class="btn btn-ghost btn-sm prefill-chat-btn" data-target="pocName">Use last chat message</button>
+                            <div class="form-footer-right">
+                                <button type="button" class="btn btn-outline close-panel-btn">Cancel</button>
+                                <button id="submitPoc" type="submit" class="btn btn-success">Submit POC</button>
+                            </div>
+                        </div>
+                    </form>
+
+                    <!-- Weekend Exclusion Form -->
+                    <form id="weekendForm" class="workflow-form" hidden novalidate>
+                        <div class="surface-header">
+                            <div>
+                                <h2>Weekend Exclusion</h2>
+                                <p class="muted-text">Date defaults to the upcoming Saturday. Submit before Friday cutoff to avoid deployment blocks.</p>
+                            </div>
+                            <div class="form-header-actions">
+                                <span class="completion-pill" id="weekendProgressPill">1 / 2 ready</span>
+                                <button class="btn btn-ghost btn-sm close-panel-btn" type="button">Cancel</button>
+                            </div>
+                        </div>
+
+                        <div id="weekendFormError" class="inline-error" role="alert" hidden></div>
+
+                        <div class="field-row">
+                            <div class="field-group">
+                                <label class="field-label" for="applicationName">Application Name <span class="req">*</span></label>
+                                <input id="applicationName" class="field-input" type="text" required minlength="2" maxlength="150" placeholder="e.g., Core Billing API" />
+                            </div>
+                            <div class="field-group">
+                                <label class="field-label" for="changeRequest">Change Request Number</label>
+                                <input id="changeRequest" class="field-input" type="text" maxlength="100" placeholder="e.g., CHG0048291" />
+                            </div>
+                        </div>
+
+                        <div class="field-group">
+                            <label class="field-label" for="weekendDate">Target Weekend Date</label>
+                            <input id="weekendDate" class="field-input" type="date" />
+                        </div>
+
+                        <div class="field-group">
+                            <label class="field-label" for="weekendReason">Justification</label>
+                            <textarea id="weekendReason" class="field-textarea" rows="3" maxlength="2000" placeholder="Why this deployment cannot wait until Monday..."></textarea>
+                        </div>
+
+                        <div class="form-footer">
+                            <button type="button" class="btn btn-ghost btn-sm prefill-chat-btn" data-target="applicationName">Use last chat message</button>
+                            <div class="form-footer-right">
+                                <button type="button" class="btn btn-outline close-panel-btn">Cancel</button>
+                                <button id="submitWeekend" type="submit" class="btn btn-warning">Submit Exclusion</button>
+                            </div>
+                        </div>
+                    </form>
+                </section>
+
+                <!-- Primary Chat Stream -->
+                <section class="chat-stage" aria-label="Assistant conversation">
+                    <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+
+                    <!-- Reciprocity: One-click starter prompts -->
+                    <div class="starter-bar" id="starterBar" aria-label="Quick actions">
+                        <button class="chip-btn" type="button" data-prompt="search issue">Search Issue Runbook</button>
+                        <button class="chip-btn" type="button" data-prompt="my issues">My Open Issues</button>
+                        <button class="chip-btn" type="button" data-prompt="create issue VPN login latency">Quick Create Issue</button>
+                        <button class="chip-btn" type="button" data-prompt="my pocs">My POCs</button>
+                    </div>
+
+                    <div class="input-row">
+                        <label class="sr-only" for="messageInput">Message Enterprise Assistant</label>
+                        <input id="messageInput" class="field-input chat-input" type="text" maxlength="4000" placeholder="Ask a question, search policies, or type 'create issue ...'" />
+                        <button id="sendButton" class="btn btn-primary" type="button">Send</button>
+                    </div>
+                </section>
+            </div>
         </main>
 
-        <aside class="right-panel">
-            <!-- Workflow Metrics Dashboard -->
+        <!-- Consolidated 2-Tab Right Operations Panel (Anchoring & Contrast) -->
+        <aside class="right-panel" id="rightPanel" aria-label="Operations insights">
+            <div class="panel-tabs" role="tablist">
+                <button id="tabWork" class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="work">My Work</button>
+                <button id="tabSystem" class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="system">System &amp; Feed</button>
+            </div>
 
-            <div class="card panel-card">
-
-                <h5>Workflow Metrics</h5>
-
-                <div>
-                    Issues
-                    <span class="metric-badge"
-                          id="issueCount">
-                        0
-                    </span>
+            <div id="panelWork" class="tab-pane" role="tabpanel" aria-labelledby="tabWork">
+                <div class="kpi-grid">
+                    <div class="kpi-tile">
+                        <span class="kpi-value" id="issueCount">0</span>
+                        <span class="kpi-label">Issues</span>
+                    </div>
+                    <div class="kpi-tile">
+                        <span class="kpi-value" id="pocCount">0</span>
+                        <span class="kpi-label">POCs</span>
+                    </div>
+                    <div class="kpi-tile">
+                        <span class="kpi-value" id="weekendCount">0</span>
+                        <span class="kpi-label">Weekends</span>
+                    </div>
                 </div>
 
-                <div>
-                    POCs
-                    <span class="metric-badge"
-                          id="pocCount">
-                        0
-                    </span>
+                <div class="insight-card">
+                    <div class="insight-card-header">
+                        <h3>Workflow Mix</h3>
+                        <span class="muted-small" id="analyticsTotal">0 total</span>
+                    </div>
+                    <div id="workflowAnalytics" class="analytics-bars"></div>
                 </div>
 
-                <div>
-                    Weekend Exclusions
-                    <span class="metric-badge"
-                          id="weekendCount">
-                        0
-                    </span>
+                <div class="insight-card">
+                    <div class="insight-card-header">
+                        <h3>Recent Requests</h3>
+                    </div>
+                    <ul id="recentRequests" class="clean-list"></ul>
+                </div>
+            </div>
+
+            <div id="panelSystem" class="tab-pane" role="tabpanel" aria-labelledby="tabSystem" hidden>
+                <div class="insight-card">
+                    <div class="insight-card-header">
+                        <h3>Plugin Health</h3>
+                    </div>
+                    <ul id="pluginHealth" class="plugin-health clean-list"></ul>
                 </div>
 
-            </div>
-            <!-- Plugin Health Dashboard -->
-
-            <div class="card panel-card">
-
-                <h5>Plugin Health</h5>
-
-                <ul id="pluginHealth"
-                    class="plugin-health list-unstyled mb-0">
-                </ul>
-
-            </div>
-            <div class="card panel-card">
-
-                <h5>Workflow Analytics</h5>
-
-                <div id="workflowAnalytics">
-
-                    <div>Total Requests: 0</div>
-
-                    <div>Most Used Workflow: None</div>
-
-                    <div>Issue Share: 0%</div>
-
-                    <div>POC Share: 0%</div>
-
-                    <div>Weekend Share: 0%</div>
-
+                <div class="insight-card">
+                    <div class="insight-card-header">
+                        <h3>Activity Feed</h3>
+                    </div>
+                    <ul id="activityLog" class="activity-list clean-list"></ul>
                 </div>
-
             </div>
-            <!-- Recent Requests Dashboard -->
-
-            <div class="card panel-card">
-
-                <h5>Recent Requests</h5>
-
-                <ul id="recentRequests"
-                    class="list-unstyled mb-0">
-                </ul>
-
-            </div>
-
-            <!--<div class="card panel-card">
-        <h5>Available Plugins</h5>
-
-        <ul>
-            <li>Knowledge Search</li>
-            <li>Issue Plugin</li>
-            <li>POC Plugin</li>
-            <li>Weekend Exclusion</li>
-        </ul>
-
-    </div>-->
-
-            <div class="card panel-card">
-                <h5>Conversation Memory</h5>
-
-                <p>
-                    Session memory active.
-                </p>
-            </div>
-
-            <div class="card panel-card">
-                <h5>System Status</h5>
-
-                <p>Azure OpenAI : Ready</p>
-                <p>Knowledge Search : Ready</p>
-                <p>Plugins : Loaded</p>
-            </div>
-            <div class="card panel-card">
-                <h5>Assistant Activity</h5>
-
-                <ul id="activityLog" class="activity-log">
-                    <li>System Started</li>
-                </ul>
-            </div>
-
-
         </aside>
-
     </div>
 
+    <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
     <script src="/js/app.js"></script>
-
 </body>
 </html>

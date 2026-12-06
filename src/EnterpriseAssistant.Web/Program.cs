@@ -147,10 +147,10 @@ app.Use(async (context, next) =>
     headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()";
     headers["Content-Security-Policy"] =
         "default-src 'self'; " +
-        "style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; " +
+        "style-src 'self' 'unsafe-inline'; " +
         "script-src 'self'; " +
         "img-src 'self' data:; " +
-        "font-src 'self' https://cdn.jsdelivr.net; " +
+        "font-src 'self'; " +
         "connect-src 'self'; " +
         "frame-ancestors 'none'; " +
         "base-uri 'self'; " +

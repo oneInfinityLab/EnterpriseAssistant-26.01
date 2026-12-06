@@ -1,4 +1,4 @@
-﻿namespace EnterpriseAssistant.Web.Services;
+namespace EnterpriseAssistant.Web.Services;
 
 using System;
 using System.Collections.Generic;

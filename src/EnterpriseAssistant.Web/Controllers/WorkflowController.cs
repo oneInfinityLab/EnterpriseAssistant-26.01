@@ -1,4 +1,4 @@
-﻿namespace EnterpriseAssistant.Web.Controllers;
+namespace EnterpriseAssistant.Web.Controllers;
 
 using EnterpriseAssistant.Core.Models;
 using EnterpriseAssistant.Plugins;

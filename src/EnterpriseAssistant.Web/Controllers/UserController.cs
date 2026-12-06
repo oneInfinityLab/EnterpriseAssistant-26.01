@@ -2,6 +2,7 @@ namespace EnterpriseAssistant.Web.Controllers;
 
 using EnterpriseAssistant.Infrastructure.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 
 [ApiController]
@@ -10,25 +11,28 @@ using Microsoft.AspNetCore.Mvc;
 public sealed class UserController : ControllerBase
 {
     private readonly IUserContextService _userContextService;
+    private readonly IWebHostEnvironment _environment;
 
-    public UserController(IUserContextService userContextService)
+    public UserController(
+        IUserContextService userContextService,
+        IWebHostEnvironment environment)
     {
         _userContextService = userContextService;
+        _environment = environment;
     }
 
-    /// <summary>
-    /// Business Logic: Get the current authenticated user's context.
-    /// Returns user identification, name, and email extracted from Entra ID claims.
-    /// 
-    /// Requires authentication - returns 401 if user is not authenticated.
-    /// </summary>
     [HttpGet]
     public IActionResult Get()
     {
-        // Business Logic: Extract user context from the authenticated principal.
-        // The [Authorize] attribute ensures only authenticated requests reach this endpoint.
         var userContext = _userContextService.GetUserContext(User);
 
-        return Ok(userContext);
+        return Ok(new
+        {
+            userId = userContext.UserId,
+            userName = userContext.UserName,
+            email = userContext.Email,
+            environment = _environment.EnvironmentName,
+            authScheme = User.Identity?.AuthenticationType ?? "Unknown"
+        });
     }
 }
