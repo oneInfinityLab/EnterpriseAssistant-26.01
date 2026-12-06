@@ -1,0 +1,40 @@
+# EnterpriseAssistant-26.01 — Decisions, Architecture Log & Track Timings
+
+This document records all architectural, security, UX, and engineering decisions made during the autonomous P0–P3 refactor, along with exact per-track timing metrics, so any future developer or AI agent has full context.
+
+---
+
+## Track Execution Timeline
+
+| Track | Scope | Start (IST) | End (IST) | Duration | Release Tag | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Pre-Work / Audit** | Repo clone, branch topology, static/security/dependency audit, live browser UI audit, `AUDIT-REPORT.md`, Email #1 | 2026-12-06 21:55 | 2026-12-06 22:15 | ~20m | — (`5502c0e`) | Completed |
+| **Track 0: Consolidation** | Fast-forward `develop` & `main` to audited baseline, initialize decision & prompt logs | 2026-12-06 22:15 | *In Progress* | — | — | In Progress |
+| **Track P0: Security & Stability** | Global auth, dev-only Demo Auth, XSS elimination, NuGet upgrades, per-user sessions & identity, thread-safety, DTO validation, CSRF, headers, `index.html` fix | *Pending* | — | — | `v2.0.0-p0-security` | Pending |
+| **Track P1: UX/UI Redesign** | Responsive layout, fix all live UI bugs, apply 6 UX psychology principles (`2TlIg3VokY8`), WCAG AA basics, live browser verification | *Pending* | — | — | `v2.1.0-p1-ux-refactor` | Pending |
+| **Track P2: Architecture & AI** | Core repository interfaces (DIP), real Semantic Kernel chat completion + Demo fallback, live plugin health, sorted recent requests, `/api/dashboard/summary` | *Pending* | — | — | `v2.2.0-p2-architecture` | Pending |
+| **Track P3: Tests, Docs & Hygiene** | Comprehensive xUnit + `WebApplicationFactory` suite, `README.md`, `ARCHITECTURE.md`, `LEARNING-GUIDE.md`, repo cleanup, final email | *Pending* | — | — | `v2.3.0-p3-quality` | Pending |
+
+---
+
+## Key Decisions Log
+
+### D-001: Branch Consolidation Strategy (2026-12-06)
+- **Context:** `main` (`4abccae`) only held `.gitkeep` placeholders from June 11; `develop` (`18aa87a`) was 29 commits behind the tip (`814ec90`) shared by `feature/v1.5-v1.6-ai-workspace-productivity`, `feature/v1.4-operational-insights`, and `feature/plugin-dashboard-v2`.
+- **Decision:** Fast-forward `develop` and `main` cleanly to `feature/v1.5-v1.6-ai-workspace-productivity` (preserving 100% of commit history with zero force pushes). Execute P0–P3 on `develop` and fast-forward `main` at each milestone to cut clean GitHub Releases (`v2.0.0-p0-security` through `v2.3.0-p3-quality`).
+- **Rationale:** Ensures `main` is always deployable and each GitHub Release points to a verified, tested commit on `main`.
+
+### D-002: UX Psychology Framework Selection (2026-12-06)
+- **Context:** User requested refactoring the entire UI/UX using the principles from *"The UX Psychology Behind Apps People Can't Stop Using"* (UX Peak, `https://www.youtube.com/watch?v=2TlIg3VokY8`).
+- **Decision:** Adopt all 6 principles ethically across the workspace:
+  1. **Smart Defaults** — Pre-fill common choices (`Priority=Medium`, next Saturday for Weekend Exclusion, requester from `/api/user`, clickable prompt chips, chat-to-form handoff).
+  2. **Goal Gradient** — Workspace readiness progress bar starting at 50% (Identity & Plugins ready), form completion progress, workflow status stages.
+  3. **Reciprocity** — Immediate utility on load (instant Knowledge Search preview + clickable starter actions before asking for form input).
+  4. **IKEA Effect** — Pinned workflows, collapsible/tabbed right panel, persisted user preferences in `localStorage`, real user greeting.
+  5. **Loss Aversion** — Unsaved-draft guard before clearing/switching forms; clear SLA/priority indicators; actionable inline error banners instead of `alert()`.
+  6. **Anchoring & Contrast** — Primary Chat + Guided Action anchor; consolidate 7 competing right-panel cards into 2 focused tabs (**My Work & Insights** + **System & Activity**).
+- **Guardrail:** Strictly ethical application — zero dark patterns, fake urgency, or deceptive prompts.
+
+### D-003: Auth & Demo Mode Policy (2026-12-06)
+- **Context:** `Program.cs` previously fell back to `DemoAuthenticationHandler` in all environments whenever Entra ID config was blank.
+- **Decision:** Require Entra ID configuration in non-Development environments (fail fast at startup). Allow `DemoAuthenticationHandler` strictly when `IsDevelopment()` AND `Auth:AllowDemoMode` is `true` (default `true` in `appsettings.Development.json` / Development only, `false` otherwise). Enforce global `FallbackPolicy = RequireAuthenticatedUser` with `[AllowAnonymous]` only on `GET /api/health`.
