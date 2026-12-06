@@ -44,3 +44,32 @@ jobs:
             echo "Vulnerable NuGet packages detected!"
             exit 1
           fi
+
+  container-and-bicep-verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Bicep IaC template
+        run: az bicep build --file infra/main.bicep
+
+      - name: Build multi-stage non-root Docker image
+        run: docker build -t enterprise-assistant:ci-smoke .
+
+      - name: Verify non-root container Linux index.html and /api/health
+        run: |
+          CONTAINER_ID=$(docker run -d -p 8080:8080 -e ASPNETCORE_ENVIRONMENT=Development enterprise-assistant:ci-smoke)
+          trap "docker rm -f $CONTAINER_ID" EXIT
+          for i in $(seq 1 15); do
+            if curl -sf http://localhost:8080/api/health | grep -q "healthy"; then
+              break
+            fi
+            sleep 2
+          done
+          curl -sf http://localhost:8080/api/health | grep -q "healthy"
+          curl -sf -I http://localhost:8080/index.html | grep -q "200"
+          USER_ID=$(docker exec "$CONTAINER_ID" id -u)
+          echo "Container UID: $USER_ID"
+          test "$USER_ID" -ne 0

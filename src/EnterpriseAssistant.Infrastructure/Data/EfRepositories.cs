@@ -183,16 +183,19 @@ public sealed class EfAzureVmRepository : IAzureVmRepository
     public AzureVmActionResponse CreateAction(
         AzureVmActionRequest request,
         string requestedById,
-        string requestedByName)
+        string requestedByName,
+        string? statusOverride = null)
     {
-        var status = request.Action switch
-        {
-            "Status" => "Running (Simulated)",
-            "Start" => "Start Queued",
-            "Stop" => "Stop Queued",
-            "Restart" => "Restart Queued",
-            _ => "Queued"
-        };
+        var status = !string.IsNullOrWhiteSpace(statusOverride)
+            ? statusOverride
+            : request.Action switch
+            {
+                "Status" => "Running (Simulated)",
+                "Start" => "Start Queued",
+                "Stop" => "Stop Queued",
+                "Restart" => "Restart Queued",
+                _ => "Queued"
+            };
 
         var action = new AzureVmActionResponse
         {
@@ -211,6 +214,29 @@ public sealed class EfAzureVmRepository : IAzureVmRepository
         db.AzureVmActions.Add(action);
         db.SaveChanges();
         return action;
+    }
+
+    public AzureVmActionResponse? GetActionByIdForRequester(string id, string requestedById)
+    {
+        using var db = _factory.CreateDbContext();
+        return db.AzureVmActions.AsNoTracking()
+            .FirstOrDefault(a => a.Id == id && a.RequestedById == requestedById);
+    }
+
+    public AzureVmActionResponse? UpdateActionStatus(string id, string requestedById, string newStatus)
+    {
+        using var db = _factory.CreateDbContext();
+        var updated = db.AzureVmActions
+            .Where(a => a.Id == id && a.RequestedById == requestedById)
+            .ExecuteUpdate(s => s.SetProperty(a => a.Status, newStatus));
+
+        if (updated == 0)
+        {
+            return null;
+        }
+
+        return db.AzureVmActions.AsNoTracking()
+            .FirstOrDefault(a => a.Id == id && a.RequestedById == requestedById);
     }
 
     public IReadOnlyList<AzureVmActionResponse> GetActionsByRequesterId(string requestedById)
@@ -277,16 +303,19 @@ public sealed class InMemoryAzureVmRepository : IAzureVmRepository
     public AzureVmActionResponse CreateAction(
         AzureVmActionRequest request,
         string requestedById,
-        string requestedByName)
+        string requestedByName,
+        string? statusOverride = null)
     {
-        var status = request.Action switch
-        {
-            "Status" => "Running (Simulated)",
-            "Start" => "Start Queued",
-            "Stop" => "Stop Queued",
-            "Restart" => "Restart Queued",
-            _ => "Queued"
-        };
+        var status = !string.IsNullOrWhiteSpace(statusOverride)
+            ? statusOverride
+            : request.Action switch
+            {
+                "Status" => "Running (Simulated)",
+                "Start" => "Start Queued",
+                "Stop" => "Stop Queued",
+                "Restart" => "Restart Queued",
+                _ => "Queued"
+            };
 
         var action = new AzureVmActionResponse
         {
@@ -307,6 +336,46 @@ public sealed class InMemoryAzureVmRepository : IAzureVmRepository
         }
 
         return action;
+    }
+
+    public AzureVmActionResponse? GetActionByIdForRequester(string id, string requestedById)
+    {
+        lock (_lock)
+        {
+            return _actions.FirstOrDefault(a =>
+                a.Id.Equals(id, StringComparison.OrdinalIgnoreCase) &&
+                a.RequestedById.Equals(requestedById, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    public AzureVmActionResponse? UpdateActionStatus(string id, string requestedById, string newStatus)
+    {
+        lock (_lock)
+        {
+            var index = _actions.FindIndex(a =>
+                a.Id.Equals(id, StringComparison.OrdinalIgnoreCase) &&
+                a.RequestedById.Equals(requestedById, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                return null;
+            }
+
+            var current = _actions[index];
+            var updated = new AzureVmActionResponse
+            {
+                Id = current.Id,
+                VmName = current.VmName,
+                ResourceGroup = current.ResourceGroup,
+                Action = current.Action,
+                Status = newStatus,
+                Justification = current.Justification,
+                RequestedById = current.RequestedById,
+                RequestedBy = current.RequestedBy,
+                RequestedDate = current.RequestedDate
+            };
+            _actions[index] = updated;
+            return updated;
+        }
     }
 
     public IReadOnlyList<AzureVmActionResponse> GetActionsByRequesterId(string requestedById)

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using EnterpriseAssistant.Core.Models;
 using EnterpriseAssistant.Infrastructure.AI;
 using EnterpriseAssistant.Infrastructure.Authentication;
+using EnterpriseAssistant.Infrastructure.Cloud;
 using EnterpriseAssistant.Infrastructure.Configuration;
 using EnterpriseAssistant.Infrastructure.Data;
 using EnterpriseAssistant.Infrastructure.Knowledge;
@@ -40,13 +41,16 @@ public sealed class OrchestratorAndIsolationTests
         var pocRepo = new InMemoryPocRepository();
         var weekendRepo = new InMemoryWeekendExclusionRepository();
         var vmRepo = new InMemoryAzureVmRepository();
+        var vmExecutor = new ArmAzureVmExecutor(
+            Options.Create(new AzureComputeOptions()),
+            NullLogger<ArmAzureVmExecutor>.Instance);
         var activityFeed = new ActivityFeedService();
         var memory = new InMemoryConversationService();
         var knowledgePlugin = new KnowledgeSearchPlugin(new MockKnowledgeProvider());
         var issuePlugin = new IssuePlugin(issueRepo, userContext);
         var pocPlugin = new PocPlugin(pocRepo, userContext);
         var weekendPlugin = new WeekendExclusionPlugin(weekendRepo, userContext);
-        var azureVmPlugin = new AzureVmPlugin(vmRepo, userContext);
+        var azureVmPlugin = new AzureVmPlugin(vmRepo, userContext, vmExecutor);
         var registry = new PluginRegistry();
         registry.RegisterPlugin(knowledgePlugin);
         registry.RegisterPlugin(issuePlugin);
@@ -127,7 +131,10 @@ public sealed class OrchestratorAndIsolationTests
 
         var options = Options.Create(new AzureOpenAIOptions());
         var azureOpenAi = new AzureOpenAIService(new KernelFactory(options), options);
-        var dashboard = new DashboardService(issueRepo, pocRepo, weekendRepo, vmRepo, activityFeed, registry, azureOpenAi);
+        var vmExecutor = new ArmAzureVmExecutor(
+            Options.Create(new AzureComputeOptions()),
+            NullLogger<ArmAzureVmExecutor>.Instance);
+        var dashboard = new DashboardService(issueRepo, pocRepo, weekendRepo, vmRepo, activityFeed, registry, azureOpenAi, vmExecutor);
 
         issueRepo.CreateIssue(new IssueRequest { Title = "First Issue" }, "u1", "User 1");
         System.Threading.Thread.Sleep(15);

@@ -1,0 +1,109 @@
+name: Deploy to Azure Container Apps
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target deployment environment
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - prod
+      image_tag:
+        description: Container image tag to build and deploy
+        required: true
+        default: v5.0.0-cloud-prod
+        type: string
+      deploy_infra:
+        description: Provision or update Bicep infrastructure before container rollout
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build-verify-and-deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restore, build, test, and CVE gate
+        run: |
+          dotnet restore EnterpriseAssistant.sln
+          dotnet build EnterpriseAssistant.sln --configuration Release --no-restore --nologo
+          dotnet test EnterpriseAssistant.sln --configuration Release --no-build --nologo
+          OUTPUT=$(dotnet list EnterpriseAssistant.sln package --vulnerable --include-transitive)
+          echo "$OUTPUT"
+          if echo "$OUTPUT" | grep -E "^\s*>\s"; then
+            echo "Vulnerable NuGet packages detected!"
+            exit 1
+          fi
+
+      - name: Validate Bicep IaC template
+        run: az bicep build --file infra/main.bicep
+
+      - name: Azure OIDC Login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy Bicep infrastructure
+        if: ${{ inputs.deploy_infra }}
+        id: infra
+        uses: azure/arm-deploy@v2
+        with:
+          scope: resourcegroup
+          resourceGroupName: ${{ vars.AZURE_RESOURCE_GROUP }}
+          template: ./infra/main.bicep
+          parameters: >
+            environmentName=${{ inputs.environment }}
+            imageTag=${{ inputs.image_tag }}
+            persistenceProvider=${{ vars.PERSISTENCE_PROVIDER || 'SqlServer' }}
+            databaseConnectionString=${{ secrets.DATABASE_CONNECTION_STRING }}
+            azureAdTenantId=${{ secrets.AZURE_AD_TENANT_ID }}
+            azureAdClientId=${{ secrets.AZURE_AD_CLIENT_ID }}
+            azureOpenAiEndpoint=${{ vars.AZURE_OPENAI_ENDPOINT }}
+            azureOpenAiDeployment=${{ vars.AZURE_OPENAI_DEPLOYMENT || 'gpt-4o' }}
+            azureComputeSubscriptionId=${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build and push multi-stage container image to ACR
+        run: |
+          ACR_NAME="${{ vars.AZURE_ACR_NAME }}"
+          if [ -z "$ACR_NAME" ]; then
+            ACR_LOGIN="${{ steps.infra.outputs.acrLoginServer }}"
+            ACR_NAME="${ACR_LOGIN%%.*}"
+          fi
+          az acr build \
+            --registry "$ACR_NAME" \
+            --image "enterprise-assistant:${{ inputs.image_tag }}" \
+            --file Dockerfile \
+            .
+
+      - name: Rollout Container App revision and verify /api/health
+        run: |
+          APP_NAME="entassist-${{ inputs.environment }}-app"
+          FQDN=$(az containerapp show \
+            --name "$APP_NAME" \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --query properties.configuration.ingress.fqdn \
+            --output tsv)
+          az containerapp update \
+            --name "$APP_NAME" \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --image "${{ vars.AZURE_ACR_LOGIN_SERVER || format('{0}.azurecr.io', vars.AZURE_ACR_NAME) }}/enterprise-assistant:${{ inputs.image_tag }}"
+          curl --fail --retry 5 --retry-delay 5 "https://${FQDN}/api/health"

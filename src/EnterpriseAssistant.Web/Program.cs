@@ -1,9 +1,11 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Threading.RateLimiting;
+using Azure.Identity;
 using EnterpriseAssistant.Core.Interfaces;
 using EnterpriseAssistant.Infrastructure.AI;
 using EnterpriseAssistant.Infrastructure.Authentication;
+using EnterpriseAssistant.Infrastructure.Cloud;
 using EnterpriseAssistant.Infrastructure.Configuration;
 using EnterpriseAssistant.Infrastructure.Data;
 using EnterpriseAssistant.Infrastructure.Knowledge;
@@ -14,11 +16,16 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.Identity.Web;
 
 var builder = WebApplication.CreateBuilder(args);
+
+if (KeyVaultOptions.TryValidateVaultUri(builder.Configuration["KeyVault:VaultUri"], out var keyVaultUri) &&
+    keyVaultUri is not null)
+{
+    builder.Configuration.AddAzureKeyVault(keyVaultUri, new DefaultAzureCredential());
+}
 
 var azureAdSection = builder.Configuration.GetSection("AzureAd");
 var useEntraId = !string.IsNullOrWhiteSpace(azureAdSection["Instance"])
@@ -80,37 +87,24 @@ builder.Services.AddRateLimiter(options =>
 
 builder.Services.Configure<AzureOpenAIOptions>(
     builder.Configuration.GetSection("AzureOpenAI"));
+builder.Services.Configure<AzureComputeOptions>(
+    builder.Configuration.GetSection("AzureCompute"));
+builder.Services.Configure<PersistenceOptions>(
+    builder.Configuration.GetSection("Persistence"));
 
 builder.Services.AddSingleton<KernelFactory>();
 builder.Services.AddSingleton<AzureOpenAIService>();
+builder.Services.AddSingleton<IAzureVmExecutor, ArmAzureVmExecutor>();
 builder.Services.AddScoped<IAssistantOrchestrator, AssistantOrchestrator>();
 builder.Services.AddSingleton<IKnowledgeProvider, MockKnowledgeProvider>();
 builder.Services.AddSingleton<KnowledgeSearchPlugin>();
 builder.Services.AddSingleton<IConversationMemoryService, InMemoryConversationService>();
 builder.Services.AddSingleton<IUserContextService, UserContextService>();
 
-var persistenceProvider = builder.Configuration["Persistence:Provider"] ?? "Sqlite";
+var persistenceProvider = builder.Services.AddEnterprisePersistence(builder.Configuration);
 if (persistenceProvider.Equals("InMemory", StringComparison.OrdinalIgnoreCase))
 {
-    builder.Services.AddSingleton<IIssueRepository, InMemoryIssueRepository>();
-    builder.Services.AddSingleton<IPocRepository, InMemoryPocRepository>();
-    builder.Services.AddSingleton<IWeekendExclusionRepository, InMemoryWeekendExclusionRepository>();
-    builder.Services.AddSingleton<IAzureVmRepository, InMemoryAzureVmRepository>();
     builder.Services.AddSingleton<IActivityFeedService, ActivityFeedService>();
-}
-else
-{
-    var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
-        ?? "Data Source=enterprise-assistant.db";
-
-    builder.Services.AddDbContextFactory<EnterpriseAssistantDbContext>(options =>
-        options.UseSqlite(connectionString));
-
-    builder.Services.AddSingleton<IIssueRepository, EfIssueRepository>();
-    builder.Services.AddSingleton<IPocRepository, EfPocRepository>();
-    builder.Services.AddSingleton<IWeekendExclusionRepository, EfWeekendExclusionRepository>();
-    builder.Services.AddSingleton<IAzureVmRepository, EfAzureVmRepository>();
-    builder.Services.AddSingleton<IActivityFeedService, EfActivityFeedService>();
 }
 
 builder.Services.AddSingleton<IssuePlugin>();
@@ -142,12 +136,7 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-if (!persistenceProvider.Equals("InMemory", StringComparison.OrdinalIgnoreCase))
-{
-    var dbFactory = app.Services.GetRequiredService<IDbContextFactory<EnterpriseAssistantDbContext>>();
-    using var db = dbFactory.CreateDbContext();
-    db.Database.Migrate();
-}
+app.Services.InitializeEnterpriseDatabase(persistenceProvider);
 
 var pluginRegistry = app.Services.GetRequiredService<PluginRegistry>();
 pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<KnowledgeSearchPlugin>());

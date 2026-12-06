@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": {
+      "value": "eastus2"
+    },
+    "namePrefix": {
+      "value": "entassist"
+    },
+    "environmentName": {
+      "value": "prod"
+    },
+    "imageTag": {
+      "value": "v5.0.0-cloud-prod"
+    },
+    "persistenceProvider": {
+      "value": "SqlServer"
+    },
+    "databaseConnectionString": {
+      "value": ""
+    },
+    "azureAdInstance": {
+      "value": "https://login.microsoftonline.com/"
+    },
+    "azureAdTenantId": {
+      "value": "00000000-0000-0000-0000-000000000000"
+    },
+    "azureAdClientId": {
+      "value": "00000000-0000-0000-0000-000000000000"
+    },
+    "azureOpenAiEndpoint": {
+      "value": "https://your-openai-resource.openai.azure.com/"
+    },
+    "azureOpenAiDeployment": {
+      "value": "gpt-4o"
+    },
+    "azureComputeSubscriptionId": {
+      "value": ""
+    },
+    "azureComputeResourceGroup": {
+      "value": "rg-enterprise-prod"
+    }
+  }
+}
