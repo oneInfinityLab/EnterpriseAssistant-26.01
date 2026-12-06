@@ -6,55 +6,67 @@ using System.Collections.Generic;
 using System.Linq;
 
 /// <summary>
-/// Business Logic: In-memory storage for issue workflow entities.
-/// Stores issues for the current application runtime only.
+/// Thread-safe in-memory storage for issue workflow entities.
 /// </summary>
 public sealed class InMemoryIssueRepository
 {
+    private readonly object _lock = new();
     private readonly List<IssueResponse> _issues = new();
 
-    public IssueResponse CreateIssue(IssueRequest request, string createdBy)
+    public IssueResponse CreateIssue(IssueRequest request, string createdById, string createdByName)
     {
         var issue = new IssueResponse
         {
             Id = Guid.NewGuid().ToString(),
-            Title = request.Title,
-            Description = request.Description,
-            Priority = request.Priority,
+            Title = request.Title.Trim(),
+            Description = request.Description.Trim(),
+            Priority = string.IsNullOrWhiteSpace(request.Priority) ? "Medium" : request.Priority.Trim(),
             Status = "Open",
-            CreatedBy = createdBy,
+            CreatedById = createdById,
+            CreatedBy = string.IsNullOrWhiteSpace(createdByName) ? createdById : createdByName,
             CreatedDate = DateTime.UtcNow
         };
 
-        _issues.Add(issue);
+        lock (_lock)
+        {
+            _issues.Add(issue);
+        }
+
         return issue;
     }
 
     public IssueResponse? GetIssueById(string id)
     {
-        return _issues.FirstOrDefault(i => i.Id == id);
+        lock (_lock)
+        {
+            return _issues.FirstOrDefault(i => i.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
-    public IReadOnlyList<IssueResponse> GetIssuesByCreator(string createdBy)
+    public IReadOnlyList<IssueResponse> GetIssuesByCreatorId(string createdById)
     {
-        return _issues.Where(i => i.CreatedBy == createdBy).ToList();
+        lock (_lock)
+        {
+            return _issues
+                .Where(i => i.CreatedById.Equals(createdById, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(i => i.CreatedDate)
+                .ToList();
+        }
     }
-    /// <summary>
-    /// Business Logic:
-    /// Returns the total number of issue
-    /// records currently stored.
-    /// </summary>
+
     public int GetIssueCount()
     {
-        return _issues.Count;
+        lock (_lock)
+        {
+            return _issues.Count;
+        }
     }
-    /// <summary>
-    /// Business Logic:
-    /// Returns all Issue records currently
-    /// stored in the repository.
-    /// </summary>
+
     public IReadOnlyList<IssueResponse> GetAll()
     {
-        return _issues.ToList();
+        lock (_lock)
+        {
+            return _issues.ToList();
+        }
     }
 }

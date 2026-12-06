@@ -1,30 +1,12 @@
-﻿const pluginActivity =
-    document.getElementById("pluginActivity");
-const sendButton = document.getElementById("sendButton");
+﻿const sendButton = document.getElementById("sendButton");
 const input = document.getElementById("messageInput");
 const messages = document.getElementById("messages");
-// Business Logic:
-// Tracks workflow execution counts
-// during the current application session.
 
-let issueCount = 0;
-let pocCount = 0;
-let weekendCount = 0;
-
-const btnChat =
-    document.getElementById("btnChat");
-const submitIssueBtn =
-    document.getElementById("submitIssueBtn");
-// POC workflow controls
-
-const submitPocBtn =
-    document.getElementById("submitPoc");
-
-// Weekend workflow controls
-
-const submitWeekendBtn =
-    document.getElementById("submitWeekend");
-// Sidebar workflow shortcuts
+const btnChat = document.getElementById("btnChat");
+const btnClearChat = document.getElementById("btnClearChat");
+const submitIssueBtn = document.getElementById("submitIssueBtn");
+const submitPocBtn = document.getElementById("submitPoc");
+const submitWeekendBtn = document.getElementById("submitWeekend");
 
 const btnKnowledge = document.getElementById("btnKnowledge");
 const btnIssue = document.getElementById("btnIssue");
@@ -33,19 +15,52 @@ const btnWeekend = document.getElementById("btnWeekend");
 const btnAzureVm = document.getElementById("btnAzureVm");
 const btnAriba = document.getElementById("btnAriba");
 
-// Business Logic:
-// Allow users to submit chat messages by either
-// clicking Send or pressing Enter.
+const sessionId = (window.crypto && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : `sess-${Date.now()}`;
 
-sendButton.addEventListener("click", sendMessage);
+let csrfToken = null;
 
-// Business Logic:
-// Quick launch workflow actions from sidebar.
+async function ensureCsrfToken() {
+    if (csrfToken) return csrfToken;
+    try {
+        const res = await fetch("/api/antiforgery/token");
+        if (res.ok) {
+            const data = await res.json();
+            csrfToken = data.token;
+        }
+    } catch (err) {
+        console.error("Failed to fetch CSRF token", err);
+    }
+    return csrfToken;
+}
+
+function appendMessageBubble(className, text) {
+    const div = document.createElement("div");
+    div.className = className;
+    div.textContent = text;
+    messages.appendChild(div);
+    messages.scrollTop = messages.scrollHeight;
+}
+
+function appendStructuredBubble(title, lines) {
+    const div = document.createElement("div");
+    div.className = "assistant-msg";
+    const strong = document.createElement("strong");
+    strong.textContent = title;
+    div.appendChild(strong);
+    for (const line of lines) {
+        div.appendChild(document.createElement("br"));
+        div.appendChild(document.createTextNode(line));
+    }
+    messages.appendChild(div);
+    messages.scrollTop = messages.scrollHeight;
+}
+
+sendButton?.addEventListener("click", sendMessage);
 
 btnKnowledge?.addEventListener("click", () => {
-    logPluginActivity(
-        "Knowledge Search Plugin Executed"
-    );
+    input.value = input.value.trim() || "search knowledge";
     sendMessage();
 });
 
@@ -59,736 +74,331 @@ btnAriba?.addEventListener("click", () => {
     sendMessage();
 });
 
-input.addEventListener("keypress", function (event) {
+btnClearChat?.addEventListener("click", async () => {
+    const token = await ensureCsrfToken();
+    try {
+        await fetch(`/api/chat/session/${encodeURIComponent(sessionId)}`, {
+            method: "DELETE",
+            headers: token ? { "X-CSRF-TOKEN": token } : {}
+        });
+    } catch (err) {
+        console.error(err);
+    }
+    messages.textContent = "";
+    appendMessageBubble("assistant-msg", "Session cleared. How can I help you next?");
+});
 
+input?.addEventListener("keydown", function (event) {
     if (event.key === "Enter") {
-
         event.preventDefault();
         sendMessage();
     }
 });
+
 async function sendMessage() {
-
     const text = input.value.trim();
+    if (!text) return;
 
-    if (!text)
-        return;
-
-    messages.innerHTML += `
-        <div class="user-msg">
-            ${text}
-        </div>
-    `;
-
+    appendMessageBubble("user-msg", text);
     input.value = "";
 
     try {
+        const token = await ensureCsrfToken();
+        const headers = { "Content-Type": "application/json" };
+        if (token) headers["X-CSRF-TOKEN"] = token;
 
         const response = await fetch("/api/chat", {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                message: text
-            })
+            headers,
+            body: JSON.stringify({ message: text, sessionId })
         });
+
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
 
         const result = await response.json();
-
-        messages.innerHTML += `
-            <div class="assistant-msg">
-                ${result.response.replace(/\n/g, "<br>")}
-            </div>
-        `;
-
-    }
-    catch (error) {
-
-        // Business Logic:
-        // Display a meaningful message when the API
-        // cannot be reached or returns an unexpected error.
-
-        messages.innerHTML += `
-        <div class="assistant-msg">
-            Unable to reach assistant: ${error.message}
-        </div>
-    `;
-
+        appendMessageBubble("assistant-msg", result.response ?? "");
+        refreshDashboard();
+    } catch (error) {
+        appendMessageBubble("assistant-msg", "Unable to reach assistant. Please try again.");
         console.error(error);
     }
-
-    messages.scrollTop = messages.scrollHeight;
 }
+
 function hideWorkflowForms() {
-
-    document.getElementById("workflowContainer").classList.add("d-none");
-
-    document.getElementById("issueForm").classList.add("d-none");
-    document.getElementById("pocForm").classList.add("d-none");
-    document.getElementById("weekendForm").classList.add("d-none");
+    document.getElementById("workflowContainer")?.classList.add("d-none");
+    document.getElementById("issueForm")?.classList.add("d-none");
+    document.getElementById("pocForm")?.classList.add("d-none");
+    document.getElementById("weekendForm")?.classList.add("d-none");
 }
-// Business Logic:
-// Return assistant to normal chat mode.
 
 function resetToChatMode() {
-
     hideWorkflowForms();
-
     input.value = "";
     input.focus();
-    document
-        .querySelectorAll("input, textarea")
-        .forEach(control => {
-
-            if (control.id !== "messageInput")
-                control.value = "";
-        });
-
-    logPluginActivity(
-        "Returned to Chat Assistant"
-    );
 }
+
 function showWorkflow(formId) {
-
     hideWorkflowForms();
-
-    document.getElementById("workflowContainer").classList.remove("d-none");
-    document.getElementById(formId).classList.remove("d-none");
+    document.getElementById("workflowContainer")?.classList.remove("d-none");
+    document.getElementById(formId)?.classList.remove("d-none");
 }
-// Business Logic:
-// Submits an Issue request to the Workflow API.
 
 async function submitIssue() {
+    const title = document.getElementById("issueTitle").value.trim();
+    const description = document.getElementById("issueDescription").value.trim();
+    const priority = document.getElementById("issuePriority").value;
 
-    const title =
-        document.getElementById("issueTitle").value.trim();
-
-    const description =
-        document.getElementById("issueDescription").value.trim();
-    const priority =
-        document.getElementById(
-            "issuePriority"
-        ).value;
-
-    if (!title) {
-
-        alert("Issue title is required.");
+    if (!title || title.length < 3) {
+        appendMessageBubble("assistant-msg", "Please enter an Issue title (at least 3 characters).");
         return;
     }
 
     try {
+        const token = await ensureCsrfToken();
+        const headers = { "Content-Type": "application/json" };
+        if (token) headers["X-CSRF-TOKEN"] = token;
 
-        const response =
-            await fetch(
-                "/api/workflow/issue",
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type":
-                            "application/json"
-                    },
-                    body: JSON.stringify({
-                        title,
-                        description,
-                        priority
-                    })
-                });
-        if (!response.ok) {
+        const response = await fetch("/api/workflow/issue", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ title, description, priority })
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-            throw new Error(
-                `HTTP ${response.status}`
-            );
-        }
-        const result =
-            await response.json();
+        const result = await response.json();
+        appendStructuredBubble("Issue Created", [
+            `Id: ${result.id}`,
+            `Title: ${result.title}`,
+            `Priority: ${result.priority}`,
+            `Status: ${result.status}`,
+            `Created By: ${result.createdBy}`
+        ]);
 
-        messages.innerHTML += `
-    <div class="assistant-msg">
-        <strong>Issue Created</strong><br>
-        Id: ${result.id}<br>
-        Title: ${result.title}<br>
-        Priority: ${result.priority}<br>
-        Status: ${result.status}<br>
-        Created By: ${result.createdBy}
-    </div>
-`;
-        logPluginActivity(
-            "Issue Plugin Executed"
-        );
-        addRecentRequest(
-            "Issue",
-            result.id,
-            result.title
-        );
-        
-        refreshDashboard();
-
-        document.getElementById(
-            "issueTitle"
-        ).value = "";
-
-        document.getElementById(
-            "issueDescription"
-        ).value = "";
-
+        document.getElementById("issueTitle").value = "";
+        document.getElementById("issueDescription").value = "";
         hideWorkflowForms();
-
-        messages.scrollTop =
-            messages.scrollHeight;
-    }
-    catch (error) {
-
+        refreshDashboard();
+    } catch (error) {
         console.error(error);
-
-        alert(
-            "Unable to submit issue."
-        );
+        appendMessageBubble("assistant-msg", "Unable to submit issue. Please check your inputs and try again.");
     }
 }
-// Business Logic:
-// Submits a POC request to the Workflow API
-// and displays the resulting request details.
 
 async function submitPoc() {
+    const title = document.getElementById("pocName").value.trim();
+    const businessJustification = document.getElementById("pocBusinessNeed").value.trim();
+    const customer = document.getElementById("pocCustomer").value.trim();
 
-    const title =
-        document.getElementById("pocName").value.trim();
-
-    const businessJustification =
-        document.getElementById("pocBusinessNeed").value.trim();
-    const customer =
-        document.getElementById(
-            "pocCustomer"
-        ).value.trim();
-    if (!title) {
-
-        alert("POC Name is required.");
+    if (!title || title.length < 3) {
+        appendMessageBubble("assistant-msg", "Please enter a POC title (at least 3 characters).");
         return;
     }
 
     try {
+        const token = await ensureCsrfToken();
+        const headers = { "Content-Type": "application/json" };
+        if (token) headers["X-CSRF-TOKEN"] = token;
 
-        const response =
-            await fetch(
-                "/api/workflow/poc",
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type":
-                            "application/json"
-                    },
-                    body: JSON.stringify({
-                        title,
-                        customer,
-                        businessJustification
-                    })
-                });
+        const response = await fetch("/api/workflow/poc", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ title, customer, businessJustification })
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-        const result =
-            await response.json();
+        const result = await response.json();
+        appendStructuredBubble("POC Request Created", [
+            `Request Id: ${result.id}`,
+            `Title: ${result.title}`,
+            `Status: ${result.status}`,
+            `Customer: ${result.customer}`,
+            `Requested By: ${result.requestedBy}`
+        ]);
 
-        messages.innerHTML += `
-            <div class="assistant-msg">
-                <strong>POC Request Created</strong><br>
-                Request Id: ${result.id}<br>
-                Title: ${result.title}<br>
-                Status: ${result.status}<br>
-                Customer: ${result.customer}<br>
-                Requested By: ${result.requestedBy}
-            </div>
-        `;
-
-        logPluginActivity(
-            "POC Plugin Executed"
-        );
-        addRecentRequest(
-            "POC",
-            result.id,
-            result.title
-        );
-        refreshDashboard();
-
-        document.getElementById(
-            "pocName"
-        ).value = "";
-
-        document.getElementById(
-            "pocCustomer"
-        ).value = "";
-
-        document.getElementById(
-            "pocBusinessNeed"
-        ).value = "";
-
+        document.getElementById("pocName").value = "";
+        document.getElementById("pocCustomer").value = "";
+        document.getElementById("pocBusinessNeed").value = "";
         hideWorkflowForms();
-
-        messages.scrollTop =
-            messages.scrollHeight;
-    }
-    catch (error) {
-
+        refreshDashboard();
+    } catch (error) {
         console.error(error);
-
-        alert(
-            "Unable to submit POC request."
-        );
+        appendMessageBubble("assistant-msg", "Unable to submit POC request. Please check your inputs and try again.");
     }
 }
-// Business Logic:
-// Submits a Weekend Exclusion request to the
-// Workflow API and displays the resulting details.
 
 async function submitWeekendExclusion() {
+    const applicationName = document.getElementById("applicationName").value.trim();
+    const changeRequest = document.getElementById("changeRequest").value.trim();
+    const weekendDate = document.getElementById("weekendDate").value;
+    const justification = document.getElementById("weekendReason").value.trim();
 
-    const applicationName =
-        document.getElementById(
-            "applicationName"
-        ).value.trim();
-    const changeRequest =
-        document.getElementById(
-            "changeRequest"
-        ).value.trim();
-
-    const weekendDate =
-        document.getElementById(
-            "weekendDate"
-        ).value;
-
-    const justification =
-        document.getElementById(
-            "weekendReason"
-        ).value.trim();
-    if (!applicationName) {
-
-        alert(
-            "Application Name is required."
-        );
-
-        return;
-    }
-    if (!changeRequest) {
-
-        alert(
-            "Change Request Number is required."
-        );
-
+    if (!applicationName || applicationName.length < 2) {
+        appendMessageBubble("assistant-msg", "Application Name is required (at least 2 characters).");
         return;
     }
 
     try {
+        const token = await ensureCsrfToken();
+        const headers = { "Content-Type": "application/json" };
+        if (token) headers["X-CSRF-TOKEN"] = token;
 
-        const response =
-            await fetch(
-                "/api/workflow/weekend",
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type":
-                            "application/json"
-                    },
-                    body: JSON.stringify({
-                        applicationName,
-                        changeRequest,
-                        weekendDate,
-                        justification
-                    })
-                });
+        const response = await fetch("/api/workflow/weekend", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ applicationName, changeRequest, weekendDate, justification })
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
-        const result =
-            await response.json();
+        const result = await response.json();
+        appendStructuredBubble("Weekend Exclusion Submitted", [
+            `Request Id: ${result.id}`,
+            `Application: ${result.applicationName}`,
+            `Change Request: ${result.changeRequest}`,
+            `Weekend Date: ${result.weekendDate}`,
+            `Status: ${result.status}`,
+            `Requested By: ${result.requestedBy}`
+        ]);
 
-        messages.innerHTML += `
-            <div class="assistant-msg">
-                <strong>Weekend Exclusion Submitted</strong><br>
-                Request Id: ${result.id}<br>
-                Application: ${result.applicationName}<br>
-                Change Request:
-    ${result.changeRequest}<br>
-
-Weekend Date:
-    ${result.weekendDate}<br>
-
-Status:
-    ${result.status}<br>
-
-Requested By:
-    ${result.requestedBy}
-            </div>
-        `;
-
-        logPluginActivity(
-            "Weekend Exclusion Plugin Executed"
-        );
-
-        addRecentRequest(
-            "Weekend",
-            result.id,
-            result.changeRequest
-        );
-
-        refreshDashboard();
-
-        document.getElementById(
-            "changeRequest"
-        ).value = "";
-
-        document.getElementById(
-            "weekendDate"
-        ).value = "";
-
-        document.getElementById(
-            "weekendReason"
-        ).value = "";
-
+        document.getElementById("applicationName").value = "";
+        document.getElementById("changeRequest").value = "";
+        document.getElementById("weekendDate").value = "";
+        document.getElementById("weekendReason").value = "";
         hideWorkflowForms();
-
-        messages.scrollTop =
-            messages.scrollHeight;
-    }
-    catch (error) {
-
+        refreshDashboard();
+    } catch (error) {
         console.error(error);
-
-        alert(
-            "Unable to submit Weekend Exclusion request."
-        );
-    }
-}
-
-// Business Logic:
-// Records plugin execution activity.
-
-function logPluginActivity(message) {
-
-    const activityLog =
-        document.getElementById("activityLog");
-
-    if (!activityLog)
-        return;
-
-    const item =
-        document.createElement("li");
-
-    item.innerHTML =
-        `🟢 ${new Date().toLocaleTimeString()} - ${message}`;
-
-    activityLog.prepend(item);
-}
-// Business Logic:
-// Displays recently executed workflow requests
-// in the operations dashboard.
-
-function addRecentRequest(
-    requestType,
-    requestId,
-    requestTitle) {
-
-    const recentRequests =
-        document.getElementById(
-            "recentRequests"
-        );
-
-    if (!recentRequests)
-        return;
-
-    const item =
-        document.createElement("li");
-
-    item.className =
-        "recent-request";
-
-    item.innerHTML = `
-        <div class="request-type">
-            ${requestType}
-        </div>
-
-        <div>
-            ${requestTitle}
-        </div>
-
-        <small>
-            ${requestId}
-        </small>
-    `;
-
-    recentRequests.prepend(item);
-
-    while (
-        recentRequests.children.length > 10
-    ) {
-        recentRequests.removeChild(
-            recentRequests.lastChild
-        );
+        appendMessageBubble("assistant-msg", "Unable to submit Weekend Exclusion request. Please try again.");
     }
 }
 
 async function loadDashboardMetrics() {
-
-    const response =
-        await fetch("/api/dashboard/metrics");
-
-    if (!response.ok) {
-        return;
-    }
-
-    const metrics =
-        await response.json();
-
-    document.getElementById("issueCount").textContent =
-        metrics.issueCount;
-
-    document.getElementById("pocCount").textContent =
-        metrics.pocCount;
-
-    document.getElementById("weekendCount").textContent =
-        metrics.weekendExclusionCount;
+    const response = await fetch("/api/dashboard/metrics");
+    if (!response.ok) return;
+    const metrics = await response.json();
+    document.getElementById("issueCount").textContent = String(metrics.issueCount ?? 0);
+    document.getElementById("pocCount").textContent = String(metrics.pocCount ?? 0);
+    document.getElementById("weekendCount").textContent = String(metrics.weekendExclusionCount ?? 0);
 }
 
-// Business Logic:
-// Loads recently executed workflow
-// requests from the dashboard API
-// and renders them in the operations panel.
-
 async function loadRecentRequests() {
-
     try {
-
-        const response =
-            await fetch(
-                "/api/dashboard/recent-requests");
-
-        if (!response.ok) {
-            return;
-        }
-
-        const requests =
-            await response.json();
-
-        const recentRequests =
-            document.getElementById(
-                "recentRequests");
-
-        recentRequests.innerHTML = "";
+        const response = await fetch("/api/dashboard/recent-requests");
+        if (!response.ok) return;
+        const requests = await response.json();
+        const container = document.getElementById("recentRequests");
+        if (!container) return;
+        container.textContent = "";
 
         requests.forEach(request => {
+            const item = document.createElement("li");
+            item.className = "recent-request";
 
-            const item =
-                document.createElement("li");
+            const typeDiv = document.createElement("div");
+            typeDiv.className = "request-type";
+            typeDiv.textContent = request.type ?? "";
 
-            item.className =
-                "recent-request";
+            const titleDiv = document.createElement("div");
+            titleDiv.textContent = request.title ?? "";
 
-            item.innerHTML = `
-                <div class="request-type">
-                    ${request.type}
-                </div>
+            const idSmall = document.createElement("small");
+            idSmall.textContent = request.id ?? "";
 
-                <div>
-                    ${request.title}
-                </div>
-
-                <small>
-                    ${request.id}
-                </small>
-            `;
-
-            recentRequests.appendChild(
-                item);
+            item.append(typeDiv, titleDiv, idSmall);
+            container.appendChild(item);
         });
-    }
-    catch (error) {
-
-        console.error(
-            "Failed to load recent requests",
-            error);
+    } catch (error) {
+        console.error("Failed to load recent requests", error);
     }
 }
 
 async function loadActivityFeed() {
+    try {
+        const response = await fetch("/api/dashboard/activity-feed");
+        if (!response.ok) return;
+        const activities = await response.json();
+        const activityLog = document.getElementById("activityLog");
+        if (!activityLog) return;
+        activityLog.textContent = "";
 
-    const response =
-        await fetch("/api/dashboard/activity-feed");
-
-    const activities =
-        await response.json();
-
-    const activityLog =
-        document.getElementById("activityLog");
-
-    activityLog.innerHTML = "";
-
-    activities.forEach(activity => {
-
-        const li =
-            document.createElement("li");
-
-        li.textContent =
-            activity.message;
-
-        activityLog.appendChild(li);
-    });
+        activities.forEach(activity => {
+            const li = document.createElement("li");
+            li.textContent = activity.message ?? "";
+            activityLog.appendChild(li);
+        });
+    } catch (error) {
+        console.error("Failed to load activity feed", error);
+    }
 }
 
-// Business Logic:
-// Loads plugin operational health information
-// from the dashboard API and updates the
-// Plugin Health dashboard widget.
-
 async function loadPluginHealth() {
-
     try {
-
-        const response =
-            await fetch(
-                "/api/dashboard/plugin-health");
-
-        if (!response.ok) {
-            return;
-        }
-
-        const plugins =
-            await response.json();
-
-        const container =
-            document.getElementById(
-                "pluginHealth");
-
-        if (!container) {
-            return;
-        }
-
-        container.innerHTML = "";
+        const response = await fetch("/api/dashboard/plugin-health");
+        if (!response.ok) return;
+        const plugins = await response.json();
+        const container = document.getElementById("pluginHealth");
+        if (!container) return;
+        container.textContent = "";
 
         plugins.forEach(plugin => {
+            const item = document.createElement("li");
+            item.appendChild(document.createTextNode(`${plugin.pluginName ?? ""} `));
 
-            const item =
-                document.createElement("li");
-
-            item.innerHTML =
-                `${plugin.pluginName}
-                <span class="status-badge status-success">
-                    ${plugin.status}
-                </span>`;
+            const badge = document.createElement("span");
+            badge.className = "status-badge status-success";
+            badge.textContent = plugin.status ?? "";
+            item.appendChild(badge);
 
             container.appendChild(item);
         });
-    }
-    catch (error) {
-
-        console.error(
-            "Failed to load plugin health",
-            error);
+    } catch (error) {
+        console.error("Failed to load plugin health", error);
     }
 }
-
-// Business Logic:
-// Loads workflow analytics information
-// for operational dashboard reporting.
 
 async function loadWorkflowAnalytics() {
-
     try {
+        const response = await fetch("/api/dashboard/workflow-analytics");
+        if (!response.ok) return;
+        const analytics = await response.json();
+        const container = document.getElementById("workflowAnalytics");
+        if (!container) return;
+        container.textContent = "";
 
-        const response =
-            await fetch(
-                "/api/dashboard/workflow-analytics");
-
-        if (!response.ok) {
-            return;
-        }
-
-        const analytics =
-            await response.json();
-
-        const container =
-            document.getElementById(
-                "workflowAnalytics");
-
-        if (!container) {
-            return;
-        }
-
-        container.innerHTML = `
-            <div>
-                Total Requests:
-                ${analytics.totalRequests}
-            </div>
-
-            <div>
-                Most Used Workflow:
-                ${analytics.mostUsedWorkflow}
-            </div>
-
-            <div>
-                Issue Share:
-                ${analytics.issuePercentage}%
-            </div>
-
-            <div>
-                POC Share:
-                ${analytics.pocPercentage}%
-            </div>
-
-            <div>
-                Weekend Share:
-                ${analytics.weekendPercentage}%
-            </div>
-        `;
-    }
-    catch (error) {
-
-        console.error(
-            "Failed to load workflow analytics",
-            error);
+        const rows = [
+            `Total Requests: ${analytics.totalRequests ?? 0}`,
+            `Most Used Workflow: ${analytics.mostUsedWorkflow ?? "None"}`,
+            `Issue Share: ${analytics.issuePercentage ?? 0}%`,
+            `POC Share: ${analytics.pocPercentage ?? 0}%`,
+            `Weekend Share: ${analytics.weekendPercentage ?? 0}%`
+        ];
+        rows.forEach(text => {
+            const div = document.createElement("div");
+            div.textContent = text;
+            container.appendChild(div);
+        });
+    } catch (error) {
+        console.error("Failed to load workflow analytics", error);
     }
 }
 
-btnChat?.addEventListener("click", () => {
-
-    resetToChatMode();
-});
-btnIssue?.addEventListener("click", () => {
-    showWorkflow("issueForm");
-});
-
-btnPoc?.addEventListener("click", () => {
-    showWorkflow("pocForm");
-});
-
-btnWeekend?.addEventListener("click", () => {
-    showWorkflow("weekendForm");
-});
+btnChat?.addEventListener("click", resetToChatMode);
+btnIssue?.addEventListener("click", () => showWorkflow("issueForm"));
+btnPoc?.addEventListener("click", () => showWorkflow("pocForm"));
+btnWeekend?.addEventListener("click", () => showWorkflow("weekendForm"));
 submitIssueBtn?.addEventListener("click", submitIssue);
-submitPocBtn?.addEventListener(
-    "click",
-    submitPoc
-);
-submitWeekendBtn?.addEventListener(
-    "click",
-    submitWeekendExclusion
-);
-
-
-// Business Logic:
-// Refreshes all dashboard widgets so the
-// operational dashboard remains synchronized
-// with backend workflow activity.
+submitPocBtn?.addEventListener("click", submitPoc);
+submitWeekendBtn?.addEventListener("click", submitWeekendExclusion);
 
 function refreshDashboard() {
-
     loadDashboardMetrics();
     loadRecentRequests();
     loadActivityFeed();
     loadPluginHealth();
     loadWorkflowAnalytics();
 }
+
+ensureCsrfToken();
 refreshDashboard();
-
-// Business Logic:
-// Keep dashboard information synchronized
-// with backend workflow activity.
-
-setInterval(
-    refreshDashboard,
-    15000);
+setInterval(refreshDashboard, 15000);

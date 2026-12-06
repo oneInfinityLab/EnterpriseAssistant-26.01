@@ -6,56 +6,67 @@ using System.Collections.Generic;
 using System.Linq;
 
 /// <summary>
-/// Business Logic: In-memory storage for proof of concept requests.
-/// Stores POC requests for the current application runtime only.
+/// Thread-safe in-memory storage for proof of concept requests.
 /// </summary>
 public sealed class InMemoryPocRepository
 {
+    private readonly object _lock = new();
     private readonly List<PocResponse> _pocs = new();
 
-    public PocResponse CreatePoc(PocRequest request, string requestedBy)
+    public PocResponse CreatePoc(PocRequest request, string requestedById, string requestedByName)
     {
         var poc = new PocResponse
         {
             Id = Guid.NewGuid().ToString(),
-            Title = request.Title,
-            Customer = request.Customer,
-            BusinessJustification = request.BusinessJustification,
+            Title = request.Title.Trim(),
+            Customer = request.Customer.Trim(),
+            BusinessJustification = request.BusinessJustification.Trim(),
             Status = "Submitted",
-            RequestedBy = requestedBy,
+            RequestedById = requestedById,
+            RequestedBy = string.IsNullOrWhiteSpace(requestedByName) ? requestedById : requestedByName,
             RequestedDate = DateTime.UtcNow
         };
 
-        _pocs.Add(poc);
+        lock (_lock)
+        {
+            _pocs.Add(poc);
+        }
+
         return poc;
     }
 
     public PocResponse? GetPocById(string id)
     {
-        return _pocs.FirstOrDefault(p => p.Id == id);
+        lock (_lock)
+        {
+            return _pocs.FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+        }
     }
 
-    public IReadOnlyList<PocResponse> GetPocsByRequester(string requestedBy)
+    public IReadOnlyList<PocResponse> GetPocsByRequesterId(string requestedById)
     {
-        return _pocs.Where(p => p.RequestedBy == requestedBy).ToList();
+        lock (_lock)
+        {
+            return _pocs
+                .Where(p => p.RequestedById.Equals(requestedById, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(p => p.RequestedDate)
+                .ToList();
+        }
     }
-    /// <summary>
-    /// Business Logic:
-    /// Returns the total number of proof
-    /// of concept requests currently stored.
-    /// </summary>
+
     public int GetPocCount()
     {
-        return _pocs.Count;
+        lock (_lock)
+        {
+            return _pocs.Count;
+        }
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Returns all Proof Of Concept requests
-    /// currently stored in the repository.
-    /// </summary>
     public IReadOnlyList<PocResponse> GetAll()
     {
-        return _pocs.ToList();
+        lock (_lock)
+        {
+            return _pocs.ToList();
+        }
     }
 }

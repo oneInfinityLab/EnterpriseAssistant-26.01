@@ -8,8 +8,7 @@ using System.Collections.Generic;
 using System.Security.Claims;
 
 /// <summary>
-/// Business Logic: Issue workflow plugin.
-/// Handles issue creation, status retrieval, and user issue history.
+/// Issue workflow plugin. Handles issue creation, status retrieval, and user issue history.
 /// </summary>
 public sealed class IssuePlugin : IPlugin
 {
@@ -17,21 +16,17 @@ public sealed class IssuePlugin : IPlugin
     private readonly IUserContextService _userContextService;
 
     public string Name => nameof(IssuePlugin);
-    /// <summary>
-    /// Business Logic:
-    /// Describes the primary purpose of the plugin
-    /// for discovery and orchestration scenarios.
-    /// </summary>
+
     public string Description =>
         "Creates, tracks, and manages enterprise support issues.";
 
     public IReadOnlyList<string> Keywords =>
     [
         "issue",
-    "incident",
-    "ticket",
-    "support",
-    "problem"
+        "incident",
+        "ticket",
+        "support",
+        "problem"
     ];
 
     public IssuePlugin(InMemoryIssueRepository repository, IUserContextService userContextService)
@@ -43,7 +38,7 @@ public sealed class IssuePlugin : IPlugin
     public IssueResponse CreateIssue(IssueRequest request, ClaimsPrincipal user)
     {
         var userContext = _userContextService.GetUserContext(user);
-        return _repository.CreateIssue(request, userContext.UserName);
+        return _repository.CreateIssue(request, userContext.UserId, userContext.UserName);
     }
 
     public IssueResponse? GetIssueStatus(string id)
@@ -54,6 +49,6 @@ public sealed class IssuePlugin : IPlugin
     public IReadOnlyList<IssueResponse> GetMyIssues(ClaimsPrincipal user)
     {
         var userContext = _userContextService.GetUserContext(user);
-        return _repository.GetIssuesByCreator(userContext.UserName);
+        return _repository.GetIssuesByCreatorId(userContext.UserId);
     }
 }

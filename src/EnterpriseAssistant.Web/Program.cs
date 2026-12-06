@@ -1,9 +1,21 @@
-using EnterpriseAssistant.Web.Services;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.Extensions.Options;
-using Microsoft.Identity.Web;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using System.Threading.RateLimiting;
+using EnterpriseAssistant.Core.Interfaces;
+using EnterpriseAssistant.Infrastructure.AI;
+using EnterpriseAssistant.Infrastructure.Authentication;
+using EnterpriseAssistant.Infrastructure.Configuration;
+using EnterpriseAssistant.Infrastructure.Data;
+using EnterpriseAssistant.Infrastructure.Knowledge;
+using EnterpriseAssistant.Infrastructure.Persistence;
+using EnterpriseAssistant.Plugins;
+using EnterpriseAssistant.Web.Services;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
+using Microsoft.Identity.Web;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,81 +24,167 @@ var useEntraId = !string.IsNullOrWhiteSpace(azureAdSection["Instance"])
     && !string.IsNullOrWhiteSpace(azureAdSection["TenantId"])
     && !string.IsNullOrWhiteSpace(azureAdSection["ClientId"]);
 
+var allowDemoMode = builder.Configuration.GetValue<bool?>("Auth:AllowDemoMode")
+    ?? builder.Environment.IsDevelopment();
+
 if (useEntraId)
 {
     builder.Services.AddAuthentication("OpenIdConnect")
         .AddMicrosoftIdentityWebApp(azureAdSection);
 }
-else
+else if (builder.Environment.IsDevelopment() && allowDemoMode)
 {
     builder.Services.AddAuthentication(DemoAuthenticationHandler.SchemeName)
         .AddScheme<AuthenticationSchemeOptions, DemoAuthenticationHandler>(
             DemoAuthenticationHandler.SchemeName,
             _ => { });
 }
+else
+{
+    throw new InvalidOperationException(
+        "Microsoft Entra ID configuration (AzureAd:Instance, TenantId, ClientId) is required outside Development.");
+}
 
-// Business Logic: Configure authorization for the application.
-// Ensures endpoints are protected by authentication when using [Authorize] attribute.
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
 
-builder.Services.Configure<EnterpriseAssistant.Infrastructure.Configuration.AzureOpenAIOptions>(
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = "X-CSRF-TOKEN";
+    options.Cookie.Name = "EA.Antiforgery";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
+});
+
+builder.Services.AddProblemDetails();
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("ApiPolicy", limiterOptions =>
+    {
+        limiterOptions.PermitLimit = 60;
+        limiterOptions.Window = TimeSpan.FromMinutes(1);
+        limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+        limiterOptions.QueueLimit = 10;
+    });
+});
+
+builder.Services.Configure<AzureOpenAIOptions>(
     builder.Configuration.GetSection("AzureOpenAI"));
 
-builder.Services.AddSingleton<EnterpriseAssistant.Infrastructure.AI.KernelFactory>();
-builder.Services.AddSingleton<EnterpriseAssistant.Infrastructure.AI.AzureOpenAIService>();
-builder.Services.AddSingleton<EnterpriseAssistant.Core.Interfaces.IAssistantOrchestrator, EnterpriseAssistant.Web.Services.AssistantOrchestrator>();
-builder.Services.AddSingleton<EnterpriseAssistant.Core.Interfaces.IKnowledgeProvider, EnterpriseAssistant.Infrastructure.Knowledge.MockKnowledgeProvider>();
-builder.Services.AddSingleton<EnterpriseAssistant.Plugins.KnowledgeSearchPlugin>();
-builder.Services.AddSingleton<EnterpriseAssistant.Core.Interfaces.IConversationMemoryService, EnterpriseAssistant.Infrastructure.Persistence.InMemoryConversationService>();
-builder.Services.AddSingleton<EnterpriseAssistant.Infrastructure.Authentication.IUserContextService, EnterpriseAssistant.Infrastructure.Authentication.UserContextService>();
+builder.Services.AddSingleton<KernelFactory>();
+builder.Services.AddSingleton<AzureOpenAIService>();
+builder.Services.AddScoped<IAssistantOrchestrator, AssistantOrchestrator>();
+builder.Services.AddSingleton<IKnowledgeProvider, MockKnowledgeProvider>();
+builder.Services.AddSingleton<KnowledgeSearchPlugin>();
+builder.Services.AddSingleton<IConversationMemoryService, InMemoryConversationService>();
+builder.Services.AddSingleton<IUserContextService, UserContextService>();
 
-builder.Services.AddSingleton<EnterpriseAssistant.Infrastructure.Data.InMemoryIssueRepository>();
-builder.Services.AddSingleton<EnterpriseAssistant.Infrastructure.Data.InMemoryPocRepository>();
-builder.Services.AddSingleton<EnterpriseAssistant.Infrastructure.Data.InMemoryWeekendExclusionRepository>();
-builder.Services.AddSingleton<EnterpriseAssistant.Plugins.IssuePlugin>();
-builder.Services.AddSingleton<EnterpriseAssistant.Plugins.PocPlugin>();
-builder.Services.AddSingleton<EnterpriseAssistant.Plugins.WeekendExclusionPlugin>();
-builder.Services.AddSingleton<EnterpriseAssistant.Web.Services.PluginRegistry>();
+builder.Services.AddSingleton<InMemoryIssueRepository>();
+builder.Services.AddSingleton<InMemoryPocRepository>();
+builder.Services.AddSingleton<InMemoryWeekendExclusionRepository>();
+builder.Services.AddSingleton<IssuePlugin>();
+builder.Services.AddSingleton<PocPlugin>();
+builder.Services.AddSingleton<WeekendExclusionPlugin>();
+builder.Services.AddSingleton<PluginRegistry>();
 builder.Services.AddSingleton<DashboardService>();
 builder.Services.AddSingleton<ActivityFeedService>();
 
 builder.Services.AddControllers();
-builder.Services.AddCors(options =>
+
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+if (allowedOrigins.Length > 0)
 {
-    options.AddPolicy("AllowUi",
-        policy =>
+    builder.Services.AddCors(options =>
+    {
+        options.AddPolicy("ConfiguredOrigins", policy =>
         {
-            policy.AllowAnyOrigin()
+            policy.WithOrigins(allowedOrigins)
                   .AllowAnyHeader()
-                  .AllowAnyMethod();
+                  .AllowAnyMethod()
+                  .AllowCredentials();
         });
-});
+    });
+}
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-// Business Logic: Register available workflow plugins for discovery.
-var pluginRegistry = app.Services.GetRequiredService<EnterpriseAssistant.Web.Services.PluginRegistry>();
-pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<EnterpriseAssistant.Plugins.KnowledgeSearchPlugin>());
-pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<EnterpriseAssistant.Plugins.IssuePlugin>());
-pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<EnterpriseAssistant.Plugins.PocPlugin>());
-pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<EnterpriseAssistant.Plugins.WeekendExclusionPlugin>());
+var pluginRegistry = app.Services.GetRequiredService<PluginRegistry>();
+pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<KnowledgeSearchPlugin>());
+pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<IssuePlugin>());
+pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<PocPlugin>());
+pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<WeekendExclusionPlugin>());
 
-// Business Logic: Add authentication and authorization middleware.
-// Middleware order matters: authentication before authorization before endpoint mapping.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler();
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
+else
+{
+    app.UseExceptionHandler();
+}
+
+// Security headers middleware
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers["X-Content-Type-Options"] = "nosniff";
+    headers["X-Frame-Options"] = "DENY";
+    headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()";
+    headers["Content-Security-Policy"] =
+        "default-src 'self'; " +
+        "style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; " +
+        "script-src 'self'; " +
+        "img-src 'self' data:; " +
+        "font-src 'self' https://cdn.jsdelivr.net; " +
+        "connect-src 'self'; " +
+        "frame-ancestors 'none'; " +
+        "base-uri 'self'; " +
+        "form-action 'self'";
+    await next();
+});
+
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.UseCors("AllowUi");
-app.UseSwagger();
-app.UseSwaggerUI();
 
+if (allowedOrigins.Length > 0)
+{
+    app.UseCors("ConfiguredOrigins");
+}
+
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapControllers();
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
 
+app.MapGet("/api/antiforgery/token", (IAntiforgery antiforgery, HttpContext httpContext) =>
+{
+    var tokens = antiforgery.GetAndStoreTokens(httpContext);
+    return Results.Ok(new { token = tokens.RequestToken });
+}).RequireAuthorization();
+
+app.MapControllers();
 app.MapFallbackToFile("index.html");
+
 app.Run();
 
 public partial class Program { }
@@ -108,6 +206,7 @@ internal sealed class DemoAuthenticationHandler : AuthenticationHandler<Authenti
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, "demo-user"),
+            new Claim("oid", "demo-user"),
             new Claim(ClaimTypes.Name, "Demo User"),
             new Claim(ClaimTypes.Email, "demo@local")
         };

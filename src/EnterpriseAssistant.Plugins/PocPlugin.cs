@@ -8,8 +8,7 @@ using System.Collections.Generic;
 using System.Security.Claims;
 
 /// <summary>
-/// Business Logic: Proof-of-concept workflow plugin.
-/// Handles POC request submission and requester history.
+/// Proof-of-concept workflow plugin. Handles POC request submission and requester history.
 /// </summary>
 public sealed class PocPlugin : IPlugin
 {
@@ -18,20 +17,17 @@ public sealed class PocPlugin : IPlugin
 
     public string Name => nameof(PocPlugin);
 
-    /// <summary>
-    /// Business Logic:
-    /// Describes the primary purpose of the plugin
-    /// for discovery and orchestration scenarios.
-    /// </summary>
     public string Description =>
         "Submits and tracks proof of concept requests.";
+
     public IReadOnlyList<string> Keywords =>
     [
         "poc",
-    "demo",
-    "prototype",
-    "customer"
+        "demo",
+        "prototype",
+        "customer"
     ];
+
     public PocPlugin(InMemoryPocRepository repository, IUserContextService userContextService)
     {
         _repository = repository;
@@ -41,7 +37,7 @@ public sealed class PocPlugin : IPlugin
     public PocResponse CreatePoc(PocRequest request, ClaimsPrincipal user)
     {
         var userContext = _userContextService.GetUserContext(user);
-        return _repository.CreatePoc(request, userContext.UserName);
+        return _repository.CreatePoc(request, userContext.UserId, userContext.UserName);
     }
 
     public PocResponse? GetPocById(string id)
@@ -52,6 +48,6 @@ public sealed class PocPlugin : IPlugin
     public IReadOnlyList<PocResponse> GetMyPocs(ClaimsPrincipal user)
     {
         var userContext = _userContextService.GetUserContext(user);
-        return _repository.GetPocsByRequester(userContext.UserName);
+        return _repository.GetPocsByRequesterId(userContext.UserId);
     }
 }

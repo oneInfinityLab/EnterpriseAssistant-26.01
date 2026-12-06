@@ -2,82 +2,65 @@
 
 using EnterpriseAssistant.Core.Models;
 using EnterpriseAssistant.Plugins;
+using EnterpriseAssistant.Web.Services;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 /// <summary>
-/// Business Logic:
-/// Handles enterprise workflow operations such as
-/// Issue Management, POC Requests, and Weekend Exclusions.
-///
-/// This controller provides a dedicated API layer
-/// between the UI and workflow plugins.
+/// Handles enterprise workflow operations (Issue Management, POC Requests, Weekend Exclusions).
 /// </summary>
 [ApiController]
 [Route("api/workflow")]
 [Authorize]
+[EnableRateLimiting("ApiPolicy")]
 public sealed class WorkflowController : ControllerBase
 {
     private readonly IssuePlugin _issuePlugin;
     private readonly PocPlugin _pocPlugin;
     private readonly WeekendExclusionPlugin _weekendPlugin;
+    private readonly ActivityFeedService _activityFeedService;
 
     public WorkflowController(
         IssuePlugin issuePlugin,
         PocPlugin pocPlugin,
-        WeekendExclusionPlugin weekendPlugin)
+        WeekendExclusionPlugin weekendPlugin,
+        ActivityFeedService activityFeedService)
     {
         _issuePlugin = issuePlugin;
         _pocPlugin = pocPlugin;
         _weekendPlugin = weekendPlugin;
+        _activityFeedService = activityFeedService;
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Creates a new Issue request and returns
-    /// the resulting Issue details.
-    /// </summary>
     [HttpPost("issue")]
-    public IActionResult CreateIssue(
-        [FromBody] IssueRequest request)
+    [ProducesResponseType(typeof(IssueResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public IActionResult CreateIssue([FromBody] IssueRequest request)
     {
-        var response =
-            _issuePlugin.CreateIssue(
-                request,
-                User);
-
-        return Ok(response);
+        var response = _issuePlugin.CreateIssue(request, User);
+        _activityFeedService.AddActivity($"Issue Created - {response.Title}");
+        return Created($"/api/workflow/issue/{response.Id}", response);
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Creates a new Proof Of Concept request.
-    /// </summary>
     [HttpPost("poc")]
-    public IActionResult CreatePoc(
-        [FromBody] PocRequest request)
+    [ProducesResponseType(typeof(PocResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public IActionResult CreatePoc([FromBody] PocRequest request)
     {
-        var response =
-            _pocPlugin.CreatePoc(
-                request,
-                User);
-
-        return Ok(response);
+        var response = _pocPlugin.CreatePoc(request, User);
+        _activityFeedService.AddActivity($"POC Submitted - {response.Title}");
+        return Created($"/api/workflow/poc/{response.Id}", response);
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Creates a new Weekend Exclusion request.
-    /// </summary>
     [HttpPost("weekend")]
-    public IActionResult CreateWeekendExclusion(
-        [FromBody] WeekendExclusionRequest request)
+    [ProducesResponseType(typeof(WeekendExclusionResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public IActionResult CreateWeekendExclusion([FromBody] WeekendExclusionRequest request)
     {
-        var response =
-            _weekendPlugin.CreateWeekendExclusion(
-                request,
-                User);
-
-        return Ok(response);
+        var response = _weekendPlugin.CreateWeekendExclusion(request, User);
+        _activityFeedService.AddActivity($"Weekend Exclusion Submitted - {response.ApplicationName}");
+        return Created($"/api/workflow/weekend/{response.Id}", response);
     }
 }

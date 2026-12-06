@@ -6,69 +6,71 @@ using System.Collections.Generic;
 using System.Linq;
 
 /// <summary>
-/// Business Logic: In-memory storage for weekend exclusion requests.
-/// Stores weekend exclusions for the current application runtime only.
+/// Thread-safe in-memory storage for weekend exclusion requests.
 /// </summary>
 public sealed class InMemoryWeekendExclusionRepository
 {
+    private readonly object _lock = new();
     private readonly List<WeekendExclusionResponse> _exclusions = new();
 
-    public WeekendExclusionResponse CreateWeekendExclusion(WeekendExclusionRequest request, string requestedBy)
+    public WeekendExclusionResponse CreateWeekendExclusion(
+        WeekendExclusionRequest request,
+        string requestedById,
+        string requestedByName)
     {
         var exclusion = new WeekendExclusionResponse
         {
             Id = Guid.NewGuid().ToString(),
-            ApplicationName = request.ApplicationName,
-            ChangeRequest =
-                request.ChangeRequest,
-
-            WeekendDate =
-                request.WeekendDate,
-
-            Justification =
-                request.Justification,
-
+            ApplicationName = request.ApplicationName.Trim(),
+            ChangeRequest = request.ChangeRequest.Trim(),
+            WeekendDate = request.WeekendDate.Trim(),
+            Justification = request.Justification.Trim(),
             Status = "Pending",
-
-            RequestedBy =
-                requestedBy,
-
-            RequestedDate =
-                DateTime.UtcNow
+            RequestedById = requestedById,
+            RequestedBy = string.IsNullOrWhiteSpace(requestedByName) ? requestedById : requestedByName,
+            RequestedDate = DateTime.UtcNow
         };
 
-        _exclusions.Add(exclusion);
+        lock (_lock)
+        {
+            _exclusions.Add(exclusion);
+        }
+
         return exclusion;
     }
 
     public IReadOnlyList<WeekendExclusionResponse> GetWeekendExclusions()
     {
-        return _exclusions.ToList();
+        lock (_lock)
+        {
+            return _exclusions.ToList();
+        }
     }
 
-    public IReadOnlyList<WeekendExclusionResponse> GetWeekendExclusionsByRequester(string requestedBy)
+    public IReadOnlyList<WeekendExclusionResponse> GetWeekendExclusionsByRequesterId(string requestedById)
     {
-        return _exclusions
-            .Where(exclusion => exclusion.RequestedBy.Equals(requestedBy, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        lock (_lock)
+        {
+            return _exclusions
+                .Where(e => e.RequestedById.Equals(requestedById, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(e => e.RequestedDate)
+                .ToList();
+        }
     }
-    /// <summary>
-    /// Business Logic:
-    /// Returns the total number of weekend
-    /// exclusion requests currently stored.
-    /// </summary>
+
     public int GetWeekendExclusionCount()
     {
-        return _exclusions.Count;
+        lock (_lock)
+        {
+            return _exclusions.Count;
+        }
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Returns all Weekend Exclusion requests
-    /// currently stored in the repository.
-    /// </summary>
     public IReadOnlyList<WeekendExclusionResponse> GetAll()
     {
-        return _exclusions.ToList();
+        lock (_lock)
+        {
+            return _exclusions.ToList();
+        }
     }
 }

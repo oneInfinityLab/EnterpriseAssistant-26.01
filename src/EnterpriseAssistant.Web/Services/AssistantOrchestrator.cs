@@ -1,20 +1,24 @@
 namespace EnterpriseAssistant.Web.Services;
 
-using Azure;
+using System;
+using System.Linq;
+using System.Security.Claims;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using EnterpriseAssistant.Core.Interfaces;
 using EnterpriseAssistant.Core.Models;
 using EnterpriseAssistant.Infrastructure.AI;
+using EnterpriseAssistant.Infrastructure.Authentication;
 using EnterpriseAssistant.Infrastructure.Configuration;
 using EnterpriseAssistant.Plugins;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
-using System;
-using System.Linq;
 
 /// <summary>
-/// Business Logic: Central orchestrator that manages the chat flow by coordinating
-/// Semantic Kernel, plugin invocation, and knowledge retrieval.
-/// Acts as the primary entry point for all assistant processing logic.
+/// Central orchestrator coordinating conversation memory, plugin routing,
+/// knowledge retrieval, and Semantic Kernel chat completion.
 /// </summary>
 public sealed class AssistantOrchestrator : IAssistantOrchestrator
 {
@@ -22,119 +26,107 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
     private readonly AzureOpenAIOptions _azureOpenAIOptions;
     private readonly KnowledgeSearchPlugin _knowledgeSearchPlugin;
     private readonly IConversationMemoryService _conversationMemoryService;
-    private readonly string _sessionId;
+    private readonly IUserContextService _userContextService;
     private readonly PluginRegistry _pluginRegistry;
     private readonly IssuePlugin _issuePlugin;
     private readonly PocPlugin _pocPlugin;
     private readonly WeekendExclusionPlugin _weekendExclusionPlugin;
     private readonly ActivityFeedService _activityFeedService;
+    private readonly ILogger<AssistantOrchestrator> _logger;
 
-    // Business Logic: Define keywords that trigger knowledge search.
-    // These keywords match enterprise document categories and operations.
     private static readonly string[] KnowledgeSearchKeywords =
     {
+        "knowledge",
+        "search",
+        "policy",
+        "wiki",
+        "document",
+        "azure vm",
+        "ariba",
         "issue",
         "poc",
-        "weekend",
-        "azure vm",
-        "ariba"
+        "weekend"
     };
 
     public AssistantOrchestrator(
         KernelFactory kernelFactory,
         IOptions<AzureOpenAIOptions> azureOpenAIOptions,
         KnowledgeSearchPlugin knowledgeSearchPlugin,
-        IConversationMemoryService conversationMemoryService, PluginRegistry pluginRegistry,
-    IssuePlugin issuePlugin,
-    PocPlugin pocPlugin,
-    WeekendExclusionPlugin weekendExclusionPlugin, ActivityFeedService activityFeedService)
+        IConversationMemoryService conversationMemoryService,
+        IUserContextService userContextService,
+        PluginRegistry pluginRegistry,
+        IssuePlugin issuePlugin,
+        PocPlugin pocPlugin,
+        WeekendExclusionPlugin weekendExclusionPlugin,
+        ActivityFeedService activityFeedService,
+        ILogger<AssistantOrchestrator> logger)
     {
         _kernelFactory = kernelFactory;
         _azureOpenAIOptions = azureOpenAIOptions.Value;
         _knowledgeSearchPlugin = knowledgeSearchPlugin;
         _conversationMemoryService = conversationMemoryService;
+        _userContextService = userContextService;
         _pluginRegistry = pluginRegistry;
         _issuePlugin = issuePlugin;
         _pocPlugin = pocPlugin;
         _weekendExclusionPlugin = weekendExclusionPlugin;
-        // Business Logic: Generate a unique session ID for this orchestrator instance.
-        // This enables conversation memory tracking across multiple message exchanges.
-        _sessionId = Guid.NewGuid().ToString();
         _activityFeedService = activityFeedService;
+        _logger = logger;
     }
 
-    /// <summary>
-    /// Business Logic: Process an incoming message through the assistant pipeline.
-    /// Validates Azure OpenAI configuration, checks for knowledge search triggers,
-    /// and invokes appropriate response path (knowledge search or Semantic Kernel).
-    /// Stores all messages (user and assistant) in conversation memory.
-    /// 
-    /// Execution Flow:
-    /// 1. Store user message in conversation memory
-    /// 2. Validate Azure OpenAI configuration availability
-    /// 3. Check if message contains knowledge search keywords
-    /// 4. If keyword matched: invoke knowledge search and return results
-    /// 5. If no keyword matched: invoke chat completion via Semantic Kernel
-    /// 6. Store assistant response in conversation memory
-    /// 
-    /// Keywords that trigger knowledge search: "issue", "poc", "weekend", "azure vm", "ariba"
-    /// </summary>
-    public ChatResponse ProcessMessage(string message)
+    public async Task<ChatResponse> ProcessMessageAsync(
+        string message,
+        string sessionId,
+        ClaimsPrincipal user,
+        CancellationToken cancellationToken = default)
     {
-        // Business Logic: Store the incoming user message in conversation memory.
-        // This preserves the conversation history for future context and analysis.
-        StoreUserMessageAsync(message).GetAwaiter().GetResult();
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return new ChatResponse
+            {
+                Success = false,
+                Message = "Message cannot be empty."
+            };
+        }
 
-        // Business Logic:
-        // If Azure OpenAI is not configured, continue operating
-        // in local demo mode instead of failing.
+        var userContext = _userContextService.GetUserContext(user);
+        var scopedSessionId = BuildScopedSessionId(userContext.UserId, sessionId);
+
+        await StoreMessageAsync(scopedSessionId, "user", message);
 
         var demoMode =
             string.IsNullOrWhiteSpace(_azureOpenAIOptions.Endpoint) ||
-            string.IsNullOrWhiteSpace(_azureOpenAIOptions.DeploymentName);
+            string.IsNullOrWhiteSpace(_azureOpenAIOptions.DeploymentName) ||
+            string.IsNullOrWhiteSpace(_azureOpenAIOptions.ApiKey);
 
         try
         {
-            var discoveredPlugin = DiscoverPlugin(message);
-            // Business Logic:
-            // Attempt plugin routing before
-            // falling back to knowledge search.
-            var routedResponse = AttemptPluginRouting(message);
-
-            if (routedResponse != null)
+            var routedResponse = await AttemptPluginRoutingAsync(message, user);
+            if (routedResponse is not null)
             {
-                StoreAssistantMessageAsync(
-                    routedResponse.Message)
-                    .GetAwaiter()
-                    .GetResult();
-
+                await StoreMessageAsync(scopedSessionId, "assistant", routedResponse.Message);
                 return routedResponse;
             }
-            // Business Logic: Attempt knowledge search first.
-            // If user message contains enterprise operation keywords, search the knowledge base
-            // before invoking the LLM. This provides faster, more accurate responses for known topics.
-            var knowledgeResponse = AttemptKnowledgeSearch(message);
-            if (knowledgeResponse != null)
+
+            var knowledgeResponse = await AttemptKnowledgeSearchAsync(message);
+            if (knowledgeResponse is not null)
             {
-                // Business Logic: Store assistant response from knowledge search in memory.
-                StoreAssistantMessageAsync(knowledgeResponse.Message).GetAwaiter().GetResult();
+                await StoreMessageAsync(scopedSessionId, "assistant", knowledgeResponse.Message);
                 return knowledgeResponse;
             }
 
             string response;
-
             if (demoMode)
             {
-                response = GetDemoResponse(message);
+                response = GetDemoResponse(message, userContext.UserName);
             }
             else
             {
                 var kernel = _kernelFactory.CreateKernel();
-                response = InvokeKernelChatCompletion(kernel, message);
+                response = await InvokeKernelChatCompletionAsync(kernel, message, cancellationToken);
             }
 
-            // Business Logic: Store assistant response in conversation memory.
-            StoreAssistantMessageAsync(response).GetAwaiter().GetResult();
+            await StoreMessageAsync(scopedSessionId, "assistant", response);
 
             return new ChatResponse
             {
@@ -144,112 +136,73 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         }
         catch (Exception ex)
         {
-            // Business Logic: Capture any execution failures with diagnostic information.
-            var errorMessage = $"Error processing message: {ex.Message}";
-            StoreAssistantMessageAsync(errorMessage).GetAwaiter().GetResult();
+            _logger.LogError(ex, "Error processing chat message for user {UserId}", userContext.UserId);
+            const string safeErrorMessage = "An unexpected error occurred while processing your request. Please try again.";
+            await StoreMessageAsync(scopedSessionId, "assistant", safeErrorMessage);
 
             return new ChatResponse
             {
                 Success = false,
-                Message = errorMessage
+                Message = safeErrorMessage
             };
         }
     }
-    /// <summary>
-    /// Business Logic:
-    /// Local Demo Mode responses when Azure OpenAI
-    /// is unavailable.
-    /// </summary>
-    private string GetDemoResponse(string message)
+
+    public async Task ClearSessionAsync(
+        string sessionId,
+        CancellationToken cancellationToken = default)
     {
-        var discoveredPlugin = DiscoverPlugin(message);
-
-        if (!string.IsNullOrWhiteSpace(discoveredPlugin))
+        if (!string.IsNullOrWhiteSpace(sessionId))
         {
-            return
-                $"Plugin Discovery: {discoveredPlugin} selected.";
+            await _conversationMemoryService.ClearConversationAsync(sessionId);
         }
+    }
+
+    private static string BuildScopedSessionId(string userId, string sessionId)
+    {
+        var safeUser = string.IsNullOrWhiteSpace(userId) ? "anonymous" : userId;
+        var safeSession = string.IsNullOrWhiteSpace(sessionId) ? "default" : sessionId.Trim();
+        return $"{safeUser}:{safeSession}";
+    }
+
+    private Task StoreMessageAsync(string sessionId, string role, string content)
+    {
+        var msg = new ConversationMessage
+        {
+            Role = role,
+            Content = content,
+            Timestamp = DateTime.UtcNow
+        };
+
+        return _conversationMemoryService.AddMessageAsync(sessionId, msg);
+    }
+
+    private string GetDemoResponse(string message, string userName)
+    {
         var lower = message.ToLowerInvariant();
-
-        if (lower.Contains("issue"))
-        {
-            return "Issue workflow detected. Use the Raise Issue module to create a support request.";
-        }
-
-        if (lower.Contains("poc"))
-        {
-            return "POC workflow detected. Use the Request POC module.";
-        }
-
-        if (lower.Contains("weekend"))
-        {
-            return "Weekend exclusion workflow detected.";
-        }
+        var displayName = string.IsNullOrWhiteSpace(userName) ? "there" : userName;
 
         if (lower.Contains("azure"))
         {
-            return "Azure VM workflow detected.";
+            return "Azure VM operations are scheduled for V2. You can search Azure VM runbooks via Knowledge Search in the meantime.";
         }
 
         if (lower.Contains("ariba"))
         {
-            return "Ariba operation workflow detected.";
+            return "Ariba operations are scheduled for V3. You can search Ariba policies via Knowledge Search in the meantime.";
         }
 
-        return @"Hello Dikshant 👋
-
-Available capabilities:
-
-• Knowledge Search
-• Raise Issue
-• Request POC
-• Weekend Exclusions
-• Azure VM Actions
-• Ariba Operations
-
-Azure OpenAI is currently running in Demo Mode.";
-    }
-    /// <summary>
-    /// Business Logic: Store a user message in the conversation memory.
-    /// The message is timestamped and marked with the 'user' role.
-    /// </summary>
-    private async System.Threading.Tasks.Task StoreUserMessageAsync(string content)
-    {
-        var userMessage = new ConversationMessage
-        {
-            Role = "user",
-            Content = content,
-            Timestamp = DateTime.UtcNow
-        };
-
-        await _conversationMemoryService.AddMessageAsync(_sessionId, userMessage);
+        return $"Hello {displayName}!\n\n" +
+               "I can help you with:\n" +
+               "• Search knowledge (e.g., \"search vpn policy\")\n" +
+               "• Create or view issues (\"create issue VPN timeout\", \"my issues\")\n" +
+               "• Submit or view POCs (\"create poc Contoso AI\", \"my pocs\")\n" +
+               "• Submit or view weekend exclusions (\"create weekend BillingApp\", \"my weekend\")\n\n" +
+               "Running in Local Demo Mode (Azure OpenAI not configured).";
     }
 
-    /// <summary>
-    /// Business Logic: Store an assistant message in the conversation memory.
-    /// The message is timestamped and marked with the 'assistant' role.
-    /// </summary>
-    private async System.Threading.Tasks.Task StoreAssistantMessageAsync(string content)
+    private async Task<ChatResponse?> AttemptKnowledgeSearchAsync(string message)
     {
-        var assistantMessage = new ConversationMessage
-        {
-            Role = "assistant",
-            Content = content,
-            Timestamp = DateTime.UtcNow
-        };
-
-        await _conversationMemoryService.AddMessageAsync(_sessionId, assistantMessage);
-    }
-
-    /// <summary>
-    /// Business Logic: Attempt to find matching knowledge documents based on user query.
-    /// Checks if the message contains predefined keywords that indicate knowledge search intent.
-    /// Returns null if no knowledge match is found, allowing fallback to Semantic Kernel.
-    /// </summary>
-    private ChatResponse? AttemptKnowledgeSearch(string message)
-    {
-        // Business Logic: Perform case-insensitive keyword matching against the user message.
-        // If any keyword is found, delegate to the knowledge search plugin.
         var lowerMessage = message.ToLowerInvariant();
 
         var matchedKeyword = KnowledgeSearchKeywords
@@ -257,38 +210,39 @@ Azure OpenAI is currently running in Demo Mode.";
 
         if (string.IsNullOrEmpty(matchedKeyword))
         {
-            // Business Logic: No keyword match found, return null to trigger normal assistant response.
             return null;
         }
 
-        // Business Logic: Execute knowledge search using the plugin.
-        // Block on async operation for synchronous ProcessMessage contract.
-        var searchResult = _knowledgeSearchPlugin.SearchKnowledge(matchedKeyword).Result;
+        var query = lowerMessage
+            .Replace("search knowledge", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("knowledge search", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("search", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Trim();
 
-        // Business Logic: Format knowledge search results into a user-friendly response.
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            query = matchedKeyword;
+        }
+
+        var searchResult = await _knowledgeSearchPlugin.SearchKnowledge(query);
+        if (!searchResult.Results.Any())
+        {
+            searchResult = await _knowledgeSearchPlugin.SearchKnowledge(matchedKeyword);
+        }
+
         return FormatKnowledgeSearchResponse(searchResult);
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Attempts to discover a registered plugin
-    /// based on user supplied text.
-    /// </summary>
     private string? DiscoverPlugin(string message)
     {
-        var words =
-            message
-                .ToLowerInvariant()
-                .Split(
-                    ' ',
-                    StringSplitOptions.RemoveEmptyEntries);
+        var words = message
+            .ToLowerInvariant()
+            .Split([' ', ',', '.', '?', '!'], StringSplitOptions.RemoveEmptyEntries);
 
         foreach (var word in words)
         {
-            var plugin =
-                _pluginRegistry.FindPlugin(word);
-
-            if (plugin != null)
+            var plugin = _pluginRegistry.FindPlugin(word);
+            if (plugin is not null)
             {
                 return plugin.Name;
             }
@@ -296,101 +250,62 @@ Azure OpenAI is currently running in Demo Mode.";
 
         return null;
     }
-    /// <summary>
-    /// Business Logic:
-    /// Attempts to discover and route execution
-    /// to an appropriate enterprise workflow plugin.
-    ///
-    /// Routing is metadata driven and uses the
-    /// Plugin Registry as the source of truth
-    /// for plugin capabilities.
-    ///
-    /// Future versions will invoke Semantic Kernel
-    /// function calling and workflow execution.
-    /// </summary>
-    private ChatResponse? AttemptPluginRouting(
-    string message)
-    {
-        // Business Logic:
-        // Normalize user input once so that routing
-        // decisions remain case insensitive.
 
-        var normalizedMessage =
-            message.ToLowerInvariant();
-        // Business Logic:
-        // Retrieval commands should be handled before
-        // plugin discovery because users typically use
-        // plural forms such as "issues" and "pocs"
-        // which may not match plugin discovery keywords.
+    private async Task<ChatResponse?> AttemptPluginRoutingAsync(string message, ClaimsPrincipal user)
+    {
+        var normalizedMessage = message.ToLowerInvariant();
 
         if (normalizedMessage.Contains("my issues"))
         {
-            return GetMyIssues();
+            return GetMyIssues(user);
         }
 
         if (normalizedMessage.Contains("my pocs"))
         {
-            return GetMyPocs();
+            return GetMyPocs(user);
         }
 
         if (normalizedMessage.Contains("my weekend"))
         {
-            return GetMyWeekendExclusions();
+            return GetMyWeekendExclusions(user);
         }
-        var discoveredPlugin =
-            DiscoverPlugin(message);
 
-        if (string.IsNullOrWhiteSpace(
-            discoveredPlugin))
+        var discoveredPlugin = DiscoverPlugin(message);
+        if (string.IsNullOrWhiteSpace(discoveredPlugin))
         {
             return null;
         }
 
-        var plugin =
-            _pluginRegistry.GetPlugin(
-                discoveredPlugin);
-
-        if (plugin == null)
+        var plugin = _pluginRegistry.GetPlugin(discoveredPlugin);
+        if (plugin is null)
         {
             return null;
         }
-        
-        // Business Logic:
-        // Execute enterprise workflows directly from
-        // conversational commands.
-        //
-        // This enables users to create workflow records
-        // without navigating to dedicated UI forms.
 
-        if (plugin.Name == nameof(IssuePlugin) &&
-            normalizedMessage.Contains("create"))
+        if (plugin.Name == nameof(KnowledgeSearchPlugin))
         {
-            return CreateIssueFromChat(
-                normalizedMessage);
+            return await AttemptKnowledgeSearchAsync(message);
         }
 
-        if (plugin.Name == nameof(PocPlugin) &&
-            normalizedMessage.Contains("create"))
+        if (plugin.Name == nameof(IssuePlugin) && normalizedMessage.Contains("create"))
         {
-            return CreatePocFromChat(
-                normalizedMessage);
+            return CreateIssueFromChat(message, user);
         }
 
-        if (plugin.Name == nameof(WeekendExclusionPlugin) &&
-            normalizedMessage.Contains("create"))
+        if (plugin.Name == nameof(PocPlugin) && normalizedMessage.Contains("create"))
         {
-            return CreateWeekendExclusionFromChat(
-                normalizedMessage);
+            return CreatePocFromChat(message, user);
         }
 
-        // Business Logic:
-        // If no executable action is detected,
-        // return plugin discovery metadata.
+        if (plugin.Name == nameof(WeekendExclusionPlugin) && normalizedMessage.Contains("create"))
+        {
+            return CreateWeekendExclusionFromChat(message, user);
+        }
 
         var response =
             $"{plugin.Name} available.\n\n" +
-            $"Purpose: {plugin.Description}\n\n" +
-            $"Discovery Keywords: {string.Join(", ", plugin.Keywords)}";
+            $"Purpose: {plugin.Description}\n" +
+            $"Keywords: {string.Join(", ", plugin.Keywords)}";
 
         return new ChatResponse
         {
@@ -399,88 +314,32 @@ Azure OpenAI is currently running in Demo Mode.";
         };
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Executes the selected plugin and returns
-    /// an execution result for the assistant.
-    /// </summary>
-    private string ExecutePlugin(
-        string pluginName)
+    private ChatResponse CreateIssueFromChat(string message, ClaimsPrincipal user)
     {
-        return pluginName switch
-        {
-            nameof(IssuePlugin)
-                => "Issue Plugin executed successfully.",
-
-            nameof(PocPlugin)
-                => "POC Plugin executed successfully.",
-
-            nameof(WeekendExclusionPlugin)
-                => "Weekend Exclusion Plugin executed successfully.",
-
-            nameof(KnowledgeSearchPlugin)
-                => "Knowledge Search Plugin executed successfully.",
-
-            _ => $"Unknown plugin: {pluginName}"
-        };
-    }
-
-    /// <summary>
-    /// Business Logic:
-    /// Creates an Issue directly from a chat command.
-    ///
-    /// This enables conversational workflow execution
-    /// without requiring users to navigate to the
-    /// dedicated Issue form.
-    ///
-    /// Example:
-    /// "create issue login failure"
-    /// </summary>
-    private ChatResponse CreateIssueFromChat(
-        string message)
-    {
-        var title =
-            message
-                .Replace(
-                    "create issue",
-                    string.Empty,
-                    StringComparison.OrdinalIgnoreCase)
-                .Trim();
+        var title = message
+            .Replace("create issue", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Trim();
 
         if (string.IsNullOrWhiteSpace(title))
         {
             title = "Issue created from chat";
         }
 
-        var request =
-            new IssueRequest
-            {
-                Title = title,
-                Description =
-                    "Created from Enterprise Assistant chat.",
-                Priority = "Medium"
-            };
+        var request = new IssueRequest
+        {
+            Title = title,
+            Description = "Created from Enterprise Assistant chat.",
+            Priority = "Medium"
+        };
 
-        var result =
-            _issuePlugin.CreateIssue(
-                request,
-                new System.Security.Claims.ClaimsPrincipal(
-                    new System.Security.Claims.ClaimsIdentity(
-                        new[]
-                        {
-                        new System.Security.Claims.Claim(
-                            System.Security.Claims.ClaimTypes.Name,
-                            "Demo User")
-                        })));
-
-        _activityFeedService.AddActivity(
-    $"Issue Created - {result.Title}");
+        var result = _issuePlugin.CreateIssue(request, user);
+        _activityFeedService.AddActivity($"Issue Created - {result.Title}");
 
         return new ChatResponse
         {
             Success = true,
             Message =
-                $"Issue Created\n\n" +
+                $"Issue Created\n" +
                 $"Id: {result.Id}\n" +
                 $"Title: {result.Title}\n" +
                 $"Priority: {result.Priority}\n" +
@@ -489,58 +348,31 @@ Azure OpenAI is currently running in Demo Mode.";
         };
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Creates a Proof Of Concept request directly
-    /// from a conversational command.
-    ///
-    /// Example:
-    /// "create poc customer demo"
-    /// </summary>
-    private ChatResponse CreatePocFromChat(
-        string message)
+    private ChatResponse CreatePocFromChat(string message, ClaimsPrincipal user)
     {
-        var title =
-            message
-                .Replace(
-                    "create poc",
-                    string.Empty,
-                    StringComparison.OrdinalIgnoreCase)
-                .Trim();
+        var title = message
+            .Replace("create poc", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Trim();
 
         if (string.IsNullOrWhiteSpace(title))
         {
             title = "POC created from chat";
         }
 
-        var request =
-            new PocRequest
-            {
-                Title = title,
-                BusinessJustification =
-                    "Created from Enterprise Assistant chat."
-            };
+        var request = new PocRequest
+        {
+            Title = title,
+            BusinessJustification = "Created from Enterprise Assistant chat."
+        };
 
-        var result =
-            _pocPlugin.CreatePoc(
-                request,
-                new System.Security.Claims.ClaimsPrincipal(
-                    new System.Security.Claims.ClaimsIdentity(
-                        new[]
-                        {
-                        new System.Security.Claims.Claim(
-                            System.Security.Claims.ClaimTypes.Name,
-                            "Demo User")
-                        })));
-
-        _activityFeedService.AddActivity(
-    $"POC Submitted - {result.Title}");
+        var result = _pocPlugin.CreatePoc(request, user);
+        _activityFeedService.AddActivity($"POC Submitted - {result.Title}");
 
         return new ChatResponse
         {
             Success = true,
             Message =
-                $"POC Request Created\n\n" +
+                $"POC Request Created\n" +
                 $"Id: {result.Id}\n" +
                 $"Title: {result.Title}\n" +
                 $"Status: {result.Status}\n" +
@@ -548,58 +380,30 @@ Azure OpenAI is currently running in Demo Mode.";
         };
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Creates a Weekend Exclusion request directly
-    /// from a conversational command.
-    ///
-    /// Example:
-    /// "create weekend release deployment"
-    /// </summary>
-    private ChatResponse CreateWeekendExclusionFromChat(
-        string message)
+    private ChatResponse CreateWeekendExclusionFromChat(string message, ClaimsPrincipal user)
     {
-        var applicationName =
-            message
-                .Replace(
-                    "create weekend",
-                    string.Empty,
-                    StringComparison.OrdinalIgnoreCase)
-                .Trim();
+        var applicationName = message
+            .Replace("create weekend", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Trim();
 
         if (string.IsNullOrWhiteSpace(applicationName))
         {
-            applicationName =
-                "Weekend request created from chat";
+            applicationName = "Weekend request created from chat";
         }
 
-        var request =
-            new WeekendExclusionRequest
-            {
-                ApplicationName = applicationName
-            };
+        var request = new WeekendExclusionRequest
+        {
+            ApplicationName = applicationName
+        };
 
-        var result =
-            _weekendExclusionPlugin
-                .CreateWeekendExclusion(
-                    request,
-                    new System.Security.Claims.ClaimsPrincipal(
-                        new System.Security.Claims.ClaimsIdentity(
-                            new[]
-                            {
-                            new System.Security.Claims.Claim(
-                                System.Security.Claims.ClaimTypes.Name,
-                                "Demo User")
-                            })));
-
-        _activityFeedService.AddActivity(
-    $"Weekend Exclusion Submitted - {result.ApplicationName}");
+        var result = _weekendExclusionPlugin.CreateWeekendExclusion(request, user);
+        _activityFeedService.AddActivity($"Weekend Exclusion Submitted - {result.ApplicationName}");
 
         return new ChatResponse
         {
             Success = true,
             Message =
-                $"Weekend Exclusion Submitted\n\n" +
+                $"Weekend Exclusion Submitted\n" +
                 $"Id: {result.Id}\n" +
                 $"Application: {result.ApplicationName}\n" +
                 $"Status: {result.Status}\n" +
@@ -607,203 +411,95 @@ Azure OpenAI is currently running in Demo Mode.";
         };
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Retrieves Issues previously created by
-    /// the current authenticated user.
-    ///
-    /// This enables conversational review of
-    /// workflow history directly from chat.
-    ///
-    /// Example:
-    /// "my issues"
-    /// </summary>
-    private ChatResponse GetMyIssues()
+    private ChatResponse GetMyIssues(ClaimsPrincipal user)
     {
-        var results =
-            _issuePlugin.GetMyIssues(
-                new System.Security.Claims.ClaimsPrincipal(
-                    new System.Security.Claims.ClaimsIdentity(
-                        new[]
-                        {
-                        new System.Security.Claims.Claim(
-                            System.Security.Claims.ClaimTypes.Name,
-                            "Demo User")
-                        })));
-
+        var results = _issuePlugin.GetMyIssues(user);
         if (!results.Any())
         {
-            return new ChatResponse
-            {
-                Success = true,
-                Message = "No Issues found."
-            };
+            return new ChatResponse { Success = true, Message = "No Issues found for your account." };
         }
 
-        var response =
-            $"My Issues ({results.Count})\n\n";
-
+        var sb = new StringBuilder();
+        sb.AppendLine($"My Issues ({results.Count})");
+        sb.AppendLine();
         foreach (var issue in results)
         {
-            response +=
-                $"Id: {issue.Id}\n" +
-                $"Title: {issue.Title}\n" +
-                $"Status: {issue.Status}\n\n";
+            sb.AppendLine($"• [{issue.Priority}] {issue.Title} ({issue.Status}) — ID: {issue.Id[..8]}");
         }
 
-        return new ChatResponse
-        {
-            Success = true,
-            Message = response
-        };
+        return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Retrieves Proof Of Concept requests
-    /// previously submitted by the current user.
-    ///
-    /// Example:
-    /// "my pocs"
-    /// </summary>
-    private ChatResponse GetMyPocs()
+    private ChatResponse GetMyPocs(ClaimsPrincipal user)
     {
-        var results =
-            _pocPlugin.GetMyPocs(
-                new System.Security.Claims.ClaimsPrincipal(
-                    new System.Security.Claims.ClaimsIdentity(
-                        new[]
-                        {
-                        new System.Security.Claims.Claim(
-                            System.Security.Claims.ClaimTypes.Name,
-                            "Demo User")
-                        })));
-
+        var results = _pocPlugin.GetMyPocs(user);
         if (!results.Any())
         {
-            return new ChatResponse
-            {
-                Success = true,
-                Message = "No POC requests found."
-            };
+            return new ChatResponse { Success = true, Message = "No POC requests found for your account." };
         }
 
-        var response =
-            $"My POCs ({results.Count})\n\n";
-
+        var sb = new StringBuilder();
+        sb.AppendLine($"My POCs ({results.Count})");
+        sb.AppendLine();
         foreach (var poc in results)
         {
-            response +=
-                $"Id: {poc.Id}\n" +
-                $"Title: {poc.Title}\n" +
-                $"Status: {poc.Status}\n\n";
+            sb.AppendLine($"• {poc.Title} ({poc.Status}) — ID: {poc.Id[..8]}");
         }
 
-        return new ChatResponse
-        {
-            Success = true,
-            Message = response
-        };
+        return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Retrieves Weekend Exclusion requests
-    /// previously submitted by the current user.
-    ///
-    /// Example:
-    /// "my weekend requests"
-    /// </summary>
-    private ChatResponse GetMyWeekendExclusions()
+    private ChatResponse GetMyWeekendExclusions(ClaimsPrincipal user)
     {
-        var results =
-            _weekendExclusionPlugin.GetWeekendExclusions(
-                new System.Security.Claims.ClaimsPrincipal(
-                    new System.Security.Claims.ClaimsIdentity(
-                        new[]
-                        {
-                        new System.Security.Claims.Claim(
-                            System.Security.Claims.ClaimTypes.Name,
-                            "Demo User")
-                        })));
-
+        var results = _weekendExclusionPlugin.GetWeekendExclusions(user);
         if (!results.Any())
         {
-            return new ChatResponse
-            {
-                Success = true,
-                Message = "No Weekend Exclusion requests found."
-            };
+            return new ChatResponse { Success = true, Message = "No Weekend Exclusion requests found for your account." };
         }
 
-        var response =
-            $"My Weekend Exclusions ({results.Count})\n\n";
-
-        foreach (var request in results)
+        var sb = new StringBuilder();
+        sb.AppendLine($"My Weekend Exclusions ({results.Count})");
+        sb.AppendLine();
+        foreach (var item in results)
         {
-            response +=
-                $"Id: {request.Id}\n" +
-                $"Application: {request.ApplicationName}\n" +
-                $"Status: {request.Status}\n\n";
+            sb.AppendLine($"• {item.ApplicationName} ({item.Status}) — ID: {item.Id[..8]}");
         }
 
-        return new ChatResponse
-        {
-            Success = true,
-            Message = response
-        };
+        return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };
     }
 
-    /// <summary>
-    /// Business Logic: Format knowledge search results into a structured chat response.
-    /// Presents matching documents with their titles, categories, and summaries.
-    /// </summary>
-    private ChatResponse FormatKnowledgeSearchResponse(KnowledgeSearchResult searchResult)
+    private static ChatResponse FormatKnowledgeSearchResponse(KnowledgeSearchResult searchResult)
     {
-        // Business Logic: Check if the search returned any matching documents.
         var documentsList = searchResult.Results.ToList();
-
         if (!documentsList.Any())
         {
-            // Business Logic: No documents found for the query, return null to fall back to Semantic Kernel.
             return new ChatResponse
             {
                 Success = true,
-                Message = $"No knowledge documents found for: {searchResult.Query}"
+                Message = $"No knowledge documents found for '{searchResult.Query}'."
             };
         }
 
-        // Business Logic: Build a formatted response listing all matching documents.
-        // Include document title, category, and excerpt from content.
-        var formattedResponse = $"Found {documentsList.Count} knowledge document(s) for '{searchResult.Query}':\n\n";
+        var sb = new StringBuilder();
+        sb.AppendLine($"Found {documentsList.Count} knowledge document(s) for '{searchResult.Query}':");
+        sb.AppendLine();
 
         foreach (var doc in documentsList)
         {
-            formattedResponse += $"📄 {doc.Title}\n";
-            formattedResponse += $"   Category: {doc.Category}\n";
-            formattedResponse += $"   {doc.Content}\n\n";
+            sb.AppendLine($"📄 {doc.Title} [{doc.Category}]");
+            sb.AppendLine(doc.Content);
+            sb.AppendLine();
         }
 
-        return new ChatResponse
-        {
-            Success = true,
-            Message = formattedResponse
-        };
+        return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };
     }
 
-    /// <summary>
-    /// Business Logic: Invoke Semantic Kernel for simple chat completion.
-    /// Sends the user message directly to Azure OpenAI without plugin or knowledge augmentation.
-    /// This is the foundation for future enhancement with enterprise-specific logic.
-    /// </summary>
-    private string InvokeKernelChatCompletion(Kernel kernel, string message)
+    private static Task<string> InvokeKernelChatCompletionAsync(
+        Kernel kernel,
+        string message,
+        CancellationToken cancellationToken)
     {
-        // Business Logic: For now, return a simple acknowledgment.
-        // Future commits will integrate actual chat completion invocation:
-        // - Use kernel.InvokePromptAsync() for direct LLM invocation
-        // - Build system prompts for enterprise context
-        // - Handle streaming vs. non-streaming responses
-        // - Parse and structure LLM responses
-        return $"Assistant (via Semantic Kernel) received: {message}";
+        // Wired fully to Semantic Kernel IChatCompletionService in Track P2.
+        return Task.FromResult($"Assistant (via Semantic Kernel) received: {message}");
     }
 }

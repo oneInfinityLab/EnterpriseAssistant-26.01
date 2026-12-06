@@ -8,8 +8,7 @@ using System.Collections.Generic;
 using System.Security.Claims;
 
 /// <summary>
-/// Business Logic: Weekend exclusion workflow plugin.
-/// Handles requests for weekend exclusion and review of submitted exclusions.
+/// Weekend exclusion workflow plugin. Handles submission and review of weekend exclusions.
 /// </summary>
 public sealed class WeekendExclusionPlugin : IPlugin
 {
@@ -18,20 +17,15 @@ public sealed class WeekendExclusionPlugin : IPlugin
 
     public string Name => nameof(WeekendExclusionPlugin);
 
-    /// <summary>
-    /// Business Logic:
-    /// Describes the primary purpose of the plugin
-    /// for discovery and orchestration scenarios.
-    /// </summary>
     public string Description =>
         "Creates and tracks weekend exclusion requests.";
 
     public IReadOnlyList<string> Keywords =>
     [
         "weekend",
-    "change",
-    "release",
-    "deployment"
+        "change",
+        "release",
+        "deployment"
     ];
 
     public WeekendExclusionPlugin(InMemoryWeekendExclusionRepository repository, IUserContextService userContextService)
@@ -43,12 +37,12 @@ public sealed class WeekendExclusionPlugin : IPlugin
     public WeekendExclusionResponse CreateWeekendExclusion(WeekendExclusionRequest request, ClaimsPrincipal user)
     {
         var userContext = _userContextService.GetUserContext(user);
-        return _repository.CreateWeekendExclusion(request, userContext.UserName);
+        return _repository.CreateWeekendExclusion(request, userContext.UserId, userContext.UserName);
     }
 
     public IReadOnlyList<WeekendExclusionResponse> GetWeekendExclusions(ClaimsPrincipal user)
     {
         var userContext = _userContextService.GetUserContext(user);
-        return _repository.GetWeekendExclusionsByRequester(userContext.UserName);
+        return _repository.GetWeekendExclusionsByRequesterId(userContext.UserId);
     }
 }

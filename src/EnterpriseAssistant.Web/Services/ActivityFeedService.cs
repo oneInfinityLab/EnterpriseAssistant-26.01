@@ -1,52 +1,50 @@
 ﻿namespace EnterpriseAssistant.Web.Services;
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using EnterpriseAssistant.Core.Models.Dashboard;
 
 /// <summary>
-/// Business Logic:
-/// Maintains dashboard activity events
-/// generated during application execution.
-///
-/// Activity events are displayed within
-/// the Assistant Activity dashboard panel.
+/// Thread-safe in-memory activity feed service for operational monitoring.
 /// </summary>
 public sealed class ActivityFeedService
 {
-    private readonly IList<ActivityFeedItemDto>
-        _activities =
-            new List<ActivityFeedItemDto>();
+    private const int MaxStoredActivities = 50;
+    private readonly object _lock = new();
+    private readonly List<ActivityFeedItemDto> _activities = new();
 
-    /// <summary>
-    /// Business Logic:
-    /// Records a new dashboard activity event.
-    /// </summary>
-    public void AddActivity(
-        string message)
+    public void AddActivity(string message)
     {
-        _activities.Add(
-            new ActivityFeedItemDto
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            _activities.Add(new ActivityFeedItemDto
             {
                 Timestamp = DateTime.UtcNow,
-                Message = message
+                Message = message.Trim()
             });
 
-        while (_activities.Count > 50)
-        {
-            _activities.RemoveAt(0);
+            while (_activities.Count > MaxStoredActivities)
+            {
+                _activities.RemoveAt(0);
+            }
         }
     }
 
-    /// <summary>
-    /// Business Logic:
-    /// Returns the most recent dashboard
-    /// activity events.
-    /// </summary>
-    public IReadOnlyList<ActivityFeedItemDto>
-    GetActivities()
+    public IReadOnlyList<ActivityFeedItemDto> GetActivities()
     {
-        return _activities
-            .Reverse()
-            .Take(20)
-            .ToList();
+        lock (_lock)
+        {
+            return _activities
+                .AsEnumerable()
+                .Reverse()
+                .Take(20)
+                .ToList();
+        }
     }
 }

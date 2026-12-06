@@ -1,10 +1,8 @@
 namespace EnterpriseAssistant.Infrastructure.AI;
 
-using System.Net.Http;
 using EnterpriseAssistant.Infrastructure.Configuration;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
-using Microsoft.SemanticKernel.Connectors.AzureOpenAI;
 
 public sealed class KernelFactory
 {
@@ -20,16 +18,13 @@ public sealed class KernelFactory
         var builder = Kernel.CreateBuilder();
 
         if (!string.IsNullOrWhiteSpace(_options.Endpoint) &&
-            !string.IsNullOrWhiteSpace(_options.DeploymentName))
+            !string.IsNullOrWhiteSpace(_options.DeploymentName) &&
+            !string.IsNullOrWhiteSpace(_options.ApiKey))
         {
             builder.AddAzureOpenAIChatCompletion(
-                _options.DeploymentName,
-                _options.Endpoint,
-                _options.ApiKey,
-                string.Empty,
-                string.Empty,
-                new HttpClient(),
-                string.Empty);
+                deploymentName: _options.DeploymentName,
+                endpoint: _options.Endpoint,
+                apiKey: _options.ApiKey);
         }
 
         return builder.Build();
