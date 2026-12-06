@@ -14,9 +14,12 @@ public sealed class SecurityAndApiIntegrationTests : IClassFixture<WebApplicatio
 
     public SecurityAndApiIntegrationTests(WebApplicationFactory<Program> factory)
     {
+        var dbPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"ea-test-{System.Guid.NewGuid():N}.db");
         _factory = factory.WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
+            builder.UseSetting("Persistence:Provider", "Sqlite");
+            builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={dbPath}");
         });
     }
 
@@ -119,5 +122,54 @@ public sealed class SecurityAndApiIntegrationTests : IClassFixture<WebApplicatio
 
         var json = await resp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.False(string.IsNullOrWhiteSpace(json.GetProperty("token").GetString()));
+    }
+
+    [Fact]
+    public async Task Workflow_AzureVmAction_PersistsToSqlite_AndUpdatesDashboard()
+    {
+        var client = _factory.CreateClient();
+        var createResp = await client.PostAsJsonAsync("/api/workflow/azure-vm", new
+        {
+            vmName = "vm-erp-prod-01",
+            resourceGroup = "rg-enterprise-prod",
+            action = "Restart",
+            justification = "Apply monthly security patch"
+        });
+
+        Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+        var created = await createResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Restart Queued", created.GetProperty("status").GetString());
+
+        var summaryResp = await client.GetAsync("/api/dashboard/summary");
+        Assert.Equal(HttpStatusCode.OK, summaryResp.StatusCode);
+        var summary = await summaryResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(summary.GetProperty("metrics").GetProperty("azureVmActionCount").GetInt32() >= 1);
+        Assert.Contains(
+            summary.GetProperty("pluginHealth").EnumerateArray(),
+            p => p.GetProperty("pluginName").GetString() == "AzureVmPlugin");
+    }
+
+    [Fact]
+    public async Task Chat_AzureVmCommand_ExecutesAndRetrievesActions()
+    {
+        var client = _factory.CreateClient();
+        var cmdResp = await client.PostAsJsonAsync("/api/chat", new
+        {
+            message = "start vm vm-analytics-02",
+            sessionId = "vm-chat-session"
+        });
+
+        Assert.Equal(HttpStatusCode.OK, cmdResp.StatusCode);
+        var cmdJson = await cmdResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("Azure VM Action Recorded", cmdJson.GetProperty("response").GetString()!);
+
+        var listResp = await client.PostAsJsonAsync("/api/chat", new
+        {
+            message = "my vms",
+            sessionId = "vm-chat-session"
+        });
+        Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+        var listJson = await listResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("vm-analytics-02", listJson.GetProperty("response").GetString()!);
     }
 }

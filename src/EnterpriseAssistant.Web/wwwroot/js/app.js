@@ -23,7 +23,8 @@
     const WORKFLOW_META = {
         issueForm: { label: "Raise Issue", title: "Raise Issue" },
         pocForm: { label: "Request POC", title: "Request POC" },
-        weekendForm: { label: "Weekend Exclusions", title: "Weekend Exclusion" }
+        weekendForm: { label: "Weekend Exclusions", title: "Weekend Exclusion" },
+        azureVmForm: { label: "Azure VM Actions", title: "Azure VM Action" }
     };
 
     // --- DOM References ---
@@ -60,6 +61,7 @@
         issueForm: document.getElementById("issueForm"),
         pocForm: document.getElementById("pocForm"),
         weekendForm: document.getElementById("weekendForm"),
+        azureVmForm: document.getElementById("azureVmForm"),
 
         messages: document.getElementById("messages"),
         messageInput: document.getElementById("messageInput"),
@@ -262,6 +264,7 @@
         el.issueForm.hidden = view !== "issueForm";
         el.pocForm.hidden = view !== "pocForm";
         el.weekendForm.hidden = view !== "weekendForm";
+        el.azureVmForm.hidden = view !== "azureVmForm";
         state.dirtyFormId = isWorkflow ? view : null;
 
         document.querySelectorAll(".nav-btn").forEach(btn => {
@@ -273,7 +276,8 @@
             knowledge: "Knowledge Search",
             issueForm: "Raise Issue",
             pocForm: "Request POC",
-            weekendForm: "Weekend Exclusions"
+            weekendForm: "Weekend Exclusions",
+            azureVmForm: "Azure VM Actions"
         };
         el.workspaceHeading.textContent = titles[view] || "Chat Assistant";
 
@@ -290,6 +294,9 @@
             if (dateInput && !dateInput.value) dateInput.value = getNextSaturdayIso();
             document.getElementById("applicationName").focus();
             updateFormProgress();
+        } else if (view === "azureVmForm") {
+            document.getElementById("vmName").focus();
+            updateFormProgress();
         } else {
             el.messageInput.focus();
         }
@@ -303,6 +310,10 @@
         form.querySelectorAll("input:not([readonly]), textarea").forEach(i => { i.value = ""; });
         if (formId === "issueForm") document.getElementById("issuePriority").value = "Medium";
         if (formId === "weekendForm") document.getElementById("weekendDate").value = getNextSaturdayIso();
+        if (formId === "azureVmForm") {
+            document.getElementById("vmResourceGroup").value = "rg-enterprise-prod";
+            document.getElementById("vmAction").value = "Status";
+        }
         form.querySelectorAll(".inline-error").forEach(e => { e.hidden = true; e.textContent = ""; });
         updateFormProgress();
     }
@@ -317,6 +328,10 @@
         const appOk = document.getElementById("applicationName").value.trim().length >= 2;
         const dateOk = Boolean(document.getElementById("weekendDate").value);
         document.getElementById("weekendProgressPill").textContent = `${(appOk ? 1 : 0) + (dateOk ? 1 : 0)} / 2 ready`;
+
+        const vmNameOk = document.getElementById("vmName").value.trim().length >= 2;
+        const rgOk = document.getElementById("vmResourceGroup").value.trim().length >= 2;
+        document.getElementById("azureVmProgressPill").textContent = `${(vmNameOk ? 1 : 0) + (rgOk ? 1 : 0)} / 2 ready`;
     }
 
     // --- IKEA Effect: Pinned Workflows & Panel Preferences ---
@@ -596,6 +611,8 @@
         document.getElementById("issueCount").textContent = String(m.issueCount ?? 0);
         document.getElementById("pocCount").textContent = String(m.pocCount ?? 0);
         document.getElementById("weekendCount").textContent = String(m.weekendExclusionCount ?? 0);
+        const vmEl = document.getElementById("azureVmCount");
+        if (vmEl) vmEl.textContent = String(m.azureVmActionCount ?? 0);
     }
 
     function renderAnalytics(a) {
@@ -608,7 +625,8 @@
         const bars = [
             { label: "Issues", pct: a.issuePercentage ?? 0 },
             { label: "POCs", pct: a.pocPercentage ?? 0 },
-            { label: "Weekend Exclusions", pct: a.weekendPercentage ?? 0 }
+            { label: "Weekend Exclusions", pct: a.weekendPercentage ?? 0 },
+            { label: "Azure VMs", pct: a.azureVmPercentage ?? 0 }
         ];
 
         bars.forEach(b => {
@@ -752,10 +770,7 @@
     document.getElementById("btnIssue").addEventListener("click", () => requestViewSwitch("issueForm"));
     document.getElementById("btnPoc").addEventListener("click", () => requestViewSwitch("pocForm"));
     document.getElementById("btnWeekend").addEventListener("click", () => requestViewSwitch("weekendForm"));
-    document.getElementById("btnAzureVm").addEventListener("click", () => {
-        applyView("chat");
-        sendMessage("azure vm");
-    });
+    document.getElementById("btnAzureVm").addEventListener("click", () => requestViewSwitch("azureVmForm"));
     document.getElementById("btnAriba").addEventListener("click", () => {
         applyView("chat");
         sendMessage("ariba");
@@ -847,13 +862,66 @@
         });
     });
 
-    ["issueTitle", "pocName", "applicationName", "weekendDate"].forEach(id => {
+    ["issueTitle", "pocName", "applicationName", "weekendDate", "vmName", "vmResourceGroup"].forEach(id => {
         document.getElementById(id)?.addEventListener("input", updateFormProgress);
     });
+
+    async function handleAzureVmSubmit(event) {
+        event.preventDefault();
+        const errBox = document.getElementById("azureVmFormError");
+        errBox.hidden = true;
+
+        const vmName = document.getElementById("vmName").value.trim();
+        const resourceGroup = document.getElementById("vmResourceGroup").value.trim();
+        const action = document.getElementById("vmAction").value;
+        const justification = document.getElementById("vmJustification").value.trim();
+
+        if (vmName.length < 2 || resourceGroup.length < 2) {
+            showFormError("azureVmFormError", "VM Name and Resource Group must each be at least 2 characters.");
+            return;
+        }
+
+        const btn = document.getElementById("submitAzureVm");
+        btn.disabled = true;
+        btn.textContent = "Executing...";
+        try {
+            const token = await ensureCsrfToken();
+            const headers = { "Content-Type": "application/json" };
+            if (token) headers["X-CSRF-TOKEN"] = token;
+
+            const response = await fetch("/api/workflow/azure-vm", {
+                method: "POST",
+                headers,
+                body: JSON.stringify({ vmName, resourceGroup, action, justification })
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const result = await response.json();
+
+            appendWorkflowConfirmation("Azure VM Action Recorded", result.id, [
+                `VM: ${result.vmName} (${result.resourceGroup})`,
+                `Action: ${result.action}  •  Status: ${result.status}`,
+                `Requested By: ${result.requestedBy}`
+            ]);
+
+            clearFormFields("azureVmForm");
+            state.readiness.didWorkflow = true;
+            updateReadiness();
+            applyView("chat");
+            refreshDashboard();
+            showToast(`Azure VM ${result.action} queued`);
+        } catch (error) {
+            console.error(error);
+            showFormError("azureVmFormError", "Unable to execute Azure VM action. Please try again.");
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "Execute VM Action";
+        }
+    }
 
     el.issueForm.addEventListener("submit", handleIssueSubmit);
     el.pocForm.addEventListener("submit", handlePocSubmit);
     el.weekendForm.addEventListener("submit", handleWeekendSubmit);
+    el.azureVmForm.addEventListener("submit", handleAzureVmSubmit);
 
     el.sendButton.addEventListener("click", () => sendMessage());
     el.messageInput.addEventListener("keydown", e => {

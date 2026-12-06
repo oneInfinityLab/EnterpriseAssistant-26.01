@@ -58,14 +58,16 @@
                     </button>
                     <button class="pin-btn" type="button" data-pin="weekendForm" title="Pin Weekend Exclusions" aria-label="Pin Weekend Exclusions">☆</button>
                 </div>
+                <div class="nav-row">
+                    <button id="btnAzureVm" class="nav-btn" type="button" data-view="azureVmForm">
+                        <span class="nav-btn-label">Azure VM Actions</span>
+                    </button>
+                    <button class="pin-btn" type="button" data-pin="azureVmForm" title="Pin Azure VM Actions" aria-label="Pin Azure VM Actions">☆</button>
+                </div>
             </div>
 
             <div class="nav-group">
                 <div class="nav-label">Upcoming Integrations</div>
-                <button id="btnAzureVm" class="nav-btn nav-btn-muted" type="button">
-                    <span class="nav-btn-label">Azure VM Actions</span>
-                    <span class="pill-soon">V2</span>
-                </button>
                 <button id="btnAriba" class="nav-btn nav-btn-muted" type="button">
                     <span class="nav-btn-label">Ariba Operations</span>
                     <span class="pill-soon">V3</span>
@@ -281,6 +283,56 @@
                             </div>
                         </div>
                     </form>
+
+                    <!-- Azure VM Action Form (V2) -->
+                    <form id="azureVmForm" class="workflow-form" hidden novalidate>
+                        <div class="surface-header">
+                            <div>
+                                <h2>Azure VM Actions</h2>
+                                <p class="muted-text">Action defaults to read-only Status. Queue Start, Stop, or Restart with audit justification.</p>
+                            </div>
+                            <div class="form-header-actions">
+                                <span class="completion-pill" id="azureVmProgressPill">1 / 2 ready</span>
+                                <button class="btn btn-ghost btn-sm close-panel-btn" type="button">Cancel</button>
+                            </div>
+                        </div>
+
+                        <div id="azureVmFormError" class="inline-error" role="alert" hidden></div>
+
+                        <div class="field-row">
+                            <div class="field-group">
+                                <label class="field-label" for="vmName">VM Name <span class="req">*</span></label>
+                                <input id="vmName" class="field-input" type="text" required minlength="2" maxlength="120" placeholder="e.g., vm-erp-prod-01" />
+                            </div>
+                            <div class="field-group">
+                                <label class="field-label" for="vmResourceGroup">Resource Group <span class="req">*</span></label>
+                                <input id="vmResourceGroup" class="field-input" type="text" required minlength="2" maxlength="120" value="rg-enterprise-prod" />
+                            </div>
+                        </div>
+
+                        <div class="field-group">
+                            <label class="field-label" for="vmAction">Action <span class="req">*</span></label>
+                            <select id="vmAction" class="field-select">
+                                <option value="Status" selected>Status — Read-only health check (Safe default)</option>
+                                <option value="Start">Start — Power on VM</option>
+                                <option value="Restart">Restart — Graceful reboot</option>
+                                <option value="Stop">Stop — Deallocate VM (Impacts active traffic)</option>
+                            </select>
+                        </div>
+
+                        <div class="field-group">
+                            <label class="field-label" for="vmJustification">Operational Justification</label>
+                            <textarea id="vmJustification" class="field-textarea" rows="2" maxlength="1000" placeholder="Change ticket or reason for VM operation..."></textarea>
+                        </div>
+
+                        <div class="form-footer">
+                            <button type="button" class="btn btn-ghost btn-sm prefill-chat-btn" data-target="vmName">Use last chat message</button>
+                            <div class="form-footer-right">
+                                <button type="button" class="btn btn-outline close-panel-btn">Cancel</button>
+                                <button id="submitAzureVm" type="submit" class="btn btn-primary">Execute VM Action</button>
+                            </div>
+                        </div>
+                    </form>
                 </section>
 
                 <!-- Primary Chat Stream -->
@@ -324,6 +376,10 @@
                     <div class="kpi-tile">
                         <span class="kpi-value" id="weekendCount">0</span>
                         <span class="kpi-label">Weekends</span>
+                    </div>
+                    <div class="kpi-tile">
+                        <span class="kpi-value" id="azureVmCount">0</span>
+                        <span class="kpi-label">Azure VMs</span>
                     </div>
                 </div>
 

@@ -32,6 +32,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
     private readonly IssuePlugin _issuePlugin;
     private readonly PocPlugin _pocPlugin;
     private readonly WeekendExclusionPlugin _weekendExclusionPlugin;
+    private readonly AzureVmPlugin _azureVmPlugin;
     private readonly IActivityFeedService _activityFeedService;
     private readonly ILogger<AssistantOrchestrator> _logger;
 
@@ -59,6 +60,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         IssuePlugin issuePlugin,
         PocPlugin pocPlugin,
         WeekendExclusionPlugin weekendExclusionPlugin,
+        AzureVmPlugin azureVmPlugin,
         IActivityFeedService activityFeedService,
         ILogger<AssistantOrchestrator> logger)
     {
@@ -71,6 +73,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         _issuePlugin = issuePlugin;
         _pocPlugin = pocPlugin;
         _weekendExclusionPlugin = weekendExclusionPlugin;
+        _azureVmPlugin = azureVmPlugin;
         _activityFeedService = activityFeedService;
         _logger = logger;
     }
@@ -271,6 +274,19 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
             return GetMyWeekendExclusions(user);
         }
 
+        if (normalizedMessage.Contains("my vm") || normalizedMessage.Contains("my azure vm"))
+        {
+            return GetMyAzureVmActions(user);
+        }
+
+        if (normalizedMessage.StartsWith("start vm ") ||
+            normalizedMessage.StartsWith("stop vm ") ||
+            normalizedMessage.StartsWith("restart vm ") ||
+            normalizedMessage.StartsWith("status vm "))
+        {
+            return ExecuteAzureVmFromChat(message, user);
+        }
+
         var discoveredPlugin = DiscoverPlugin(message);
         if (string.IsNullOrWhiteSpace(discoveredPlugin))
         {
@@ -426,6 +442,54 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         foreach (var issue in results)
         {
             sb.AppendLine($"• [{issue.Priority}] {issue.Title} ({issue.Status}) — ID: {issue.Id[..8]}");
+        }
+
+        return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };
+    }
+
+    private ChatResponse ExecuteAzureVmFromChat(string message, ClaimsPrincipal user)
+    {
+        var parts = message.Trim().Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+        var rawAction = parts.Length > 0 ? parts[0] : "Status";
+        var action = char.ToUpperInvariant(rawAction[0]) + rawAction[1..].ToLowerInvariant();
+        var vmName = parts.Length >= 3 ? parts[2].Trim() : "vm-enterprise-01";
+
+        var result = _azureVmPlugin.ExecuteAction(new AzureVmActionRequest
+        {
+            VmName = vmName,
+            ResourceGroup = "rg-enterprise-prod",
+            Action = action,
+            Justification = "Initiated from Enterprise Assistant chat."
+        }, user);
+
+        _activityFeedService.AddActivity($"Azure VM {result.Action} - {result.VmName}");
+
+        return new ChatResponse
+        {
+            Success = true,
+            Message =
+                $"Azure VM Action Recorded\n" +
+                $"Id: {result.Id}\n" +
+                $"VM: {result.VmName} ({result.ResourceGroup})\n" +
+                $"Action: {result.Action} — Status: {result.Status}\n" +
+                $"Requested By: {result.RequestedBy}"
+        };
+    }
+
+    private ChatResponse GetMyAzureVmActions(ClaimsPrincipal user)
+    {
+        var results = _azureVmPlugin.GetMyVmActions(user);
+        if (!results.Any())
+        {
+            return new ChatResponse { Success = true, Message = "No Azure VM actions found for your account." };
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"My Azure VM Actions ({results.Count})");
+        sb.AppendLine();
+        foreach (var item in results)
+        {
+            sb.AppendLine($"• [{item.Action}] {item.VmName} ({item.Status}) — ID: {item.Id[..8]}");
         }
 
         return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };

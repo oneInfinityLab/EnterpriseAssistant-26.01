@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.Identity.Web;
 
@@ -88,13 +89,34 @@ builder.Services.AddSingleton<KnowledgeSearchPlugin>();
 builder.Services.AddSingleton<IConversationMemoryService, InMemoryConversationService>();
 builder.Services.AddSingleton<IUserContextService, UserContextService>();
 
-builder.Services.AddSingleton<IIssueRepository, InMemoryIssueRepository>();
-builder.Services.AddSingleton<IPocRepository, InMemoryPocRepository>();
-builder.Services.AddSingleton<IWeekendExclusionRepository, InMemoryWeekendExclusionRepository>();
-builder.Services.AddSingleton<IActivityFeedService, ActivityFeedService>();
+var persistenceProvider = builder.Configuration["Persistence:Provider"] ?? "Sqlite";
+if (persistenceProvider.Equals("InMemory", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddSingleton<IIssueRepository, InMemoryIssueRepository>();
+    builder.Services.AddSingleton<IPocRepository, InMemoryPocRepository>();
+    builder.Services.AddSingleton<IWeekendExclusionRepository, InMemoryWeekendExclusionRepository>();
+    builder.Services.AddSingleton<IAzureVmRepository, InMemoryAzureVmRepository>();
+    builder.Services.AddSingleton<IActivityFeedService, ActivityFeedService>();
+}
+else
+{
+    var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+        ?? "Data Source=enterprise-assistant.db";
+
+    builder.Services.AddDbContextFactory<EnterpriseAssistantDbContext>(options =>
+        options.UseSqlite(connectionString));
+
+    builder.Services.AddSingleton<IIssueRepository, EfIssueRepository>();
+    builder.Services.AddSingleton<IPocRepository, EfPocRepository>();
+    builder.Services.AddSingleton<IWeekendExclusionRepository, EfWeekendExclusionRepository>();
+    builder.Services.AddSingleton<IAzureVmRepository, EfAzureVmRepository>();
+    builder.Services.AddSingleton<IActivityFeedService, EfActivityFeedService>();
+}
+
 builder.Services.AddSingleton<IssuePlugin>();
 builder.Services.AddSingleton<PocPlugin>();
 builder.Services.AddSingleton<WeekendExclusionPlugin>();
+builder.Services.AddSingleton<AzureVmPlugin>();
 builder.Services.AddSingleton<PluginRegistry>();
 builder.Services.AddSingleton<DashboardService>();
 
@@ -120,11 +142,19 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
+if (!persistenceProvider.Equals("InMemory", StringComparison.OrdinalIgnoreCase))
+{
+    var dbFactory = app.Services.GetRequiredService<IDbContextFactory<EnterpriseAssistantDbContext>>();
+    using var db = dbFactory.CreateDbContext();
+    db.Database.EnsureCreated();
+}
+
 var pluginRegistry = app.Services.GetRequiredService<PluginRegistry>();
 pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<KnowledgeSearchPlugin>());
 pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<IssuePlugin>());
 pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<PocPlugin>());
 pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<WeekendExclusionPlugin>());
+pluginRegistry.RegisterPlugin(app.Services.GetRequiredService<AzureVmPlugin>());
 
 if (!app.Environment.IsDevelopment())
 {

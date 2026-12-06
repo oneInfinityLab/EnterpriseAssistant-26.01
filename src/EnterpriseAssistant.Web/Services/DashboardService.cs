@@ -1,4 +1,4 @@
-﻿namespace EnterpriseAssistant.Web.Services;
+namespace EnterpriseAssistant.Web.Services;
 
 using System;
 using System.Collections.Generic;
@@ -17,6 +17,7 @@ public sealed class DashboardService
     private readonly IIssueRepository _issueRepository;
     private readonly IPocRepository _pocRepository;
     private readonly IWeekendExclusionRepository _weekendRepository;
+    private readonly IAzureVmRepository _azureVmRepository;
     private readonly IActivityFeedService _activityFeedService;
     private readonly PluginRegistry _pluginRegistry;
     private readonly AzureOpenAIService _azureOpenAIService;
@@ -25,6 +26,7 @@ public sealed class DashboardService
         IIssueRepository issueRepository,
         IPocRepository pocRepository,
         IWeekendExclusionRepository weekendRepository,
+        IAzureVmRepository azureVmRepository,
         IActivityFeedService activityFeedService,
         PluginRegistry pluginRegistry,
         AzureOpenAIService azureOpenAIService)
@@ -32,6 +34,7 @@ public sealed class DashboardService
         _issueRepository = issueRepository;
         _pocRepository = pocRepository;
         _weekendRepository = weekendRepository;
+        _azureVmRepository = azureVmRepository;
         _activityFeedService = activityFeedService;
         _pluginRegistry = pluginRegistry;
         _azureOpenAIService = azureOpenAIService;
@@ -55,7 +58,8 @@ public sealed class DashboardService
         {
             IssueCount = _issueRepository.GetIssueCount(),
             PocCount = _pocRepository.GetPocCount(),
-            WeekendExclusionCount = _weekendRepository.GetWeekendExclusionCount()
+            WeekendExclusionCount = _weekendRepository.GetWeekendExclusionCount(),
+            AzureVmActionCount = _azureVmRepository.GetActionCount()
         };
     }
 
@@ -90,6 +94,16 @@ public sealed class DashboardService
                 Type = "Weekend",
                 Id = weekend.Id,
                 Title = weekend.ApplicationName
+            }));
+        }
+
+        foreach (var vm in _azureVmRepository.GetAll())
+        {
+            items.Add((vm.RequestedDate, new RecentRequestDto
+            {
+                Type = "Azure VM",
+                Id = vm.Id,
+                Title = $"{vm.Action}: {vm.VmName}"
             }));
         }
 
@@ -129,7 +143,8 @@ public sealed class DashboardService
         var issueCount = _issueRepository.GetIssueCount();
         var pocCount = _pocRepository.GetPocCount();
         var weekendCount = _weekendRepository.GetWeekendExclusionCount();
-        var total = issueCount + pocCount + weekendCount;
+        var vmCount = _azureVmRepository.GetActionCount();
+        var total = issueCount + pocCount + weekendCount + vmCount;
 
         if (total == 0)
         {
@@ -144,7 +159,8 @@ public sealed class DashboardService
         {
             ["Issue"] = issueCount,
             ["POC"] = pocCount,
-            ["Weekend"] = weekendCount
+            ["Weekend"] = weekendCount,
+            ["Azure VM"] = vmCount
         };
 
         return new WorkflowAnalyticsDto
@@ -153,7 +169,8 @@ public sealed class DashboardService
             MostUsedWorkflow = workflowCounts.OrderByDescending(x => x.Value).First().Key,
             IssuePercentage = Math.Round(issueCount * 100.0 / total, 2),
             PocPercentage = Math.Round(pocCount * 100.0 / total, 2),
-            WeekendPercentage = Math.Round(weekendCount * 100.0 / total, 2)
+            WeekendPercentage = Math.Round(weekendCount * 100.0 / total, 2),
+            AzureVmPercentage = Math.Round(vmCount * 100.0 / total, 2)
         };
     }
 }

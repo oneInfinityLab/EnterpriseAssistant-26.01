@@ -30,9 +30,15 @@
 - Complete `README.md`, `docs/ARCHITECTURE.md`, `docs/LEARNING-GUIDE.md`, `docs/DECISIONS-AND-LOG.md`, and `docs/PROMPTS-RECORD.md`
 - Consolidated `develop` and `main` branches
 
+### v2.4.0-v2-persistence-azurevm (Track V2 — EF Core Persistence & Azure VM Operations)
+- EF Core 8 + SQLite persistent database (`EnterpriseAssistantDbContext`) for Issues, POCs, Weekend Exclusions, Azure VM Actions, and Activity Logs (configurable provider: `Sqlite` default / `InMemory` fallback)
+- Full `AzureVmPlugin` (`Status`, `Start`, `Stop`, `Restart`) with `/api/workflow/azure-vm`, conversational chat commands (`start/stop/restart/status vm ...`, `my vms`), live KPI/analytics integration, and pinnable UI workflow form
+- Expanded to 13 passing unit & SQLite integration tests
+
 ---
 
-## Next Milestones
-- **V2:** Real Azure VM Plugin + persistent database layer (EF Core / PostgreSQL or Azure SQL)
-- **V3:** Ariba Plugin + SharePoint / Azure AI Search RAG
-- **V4:** Microsoft Teams Bot integration
+## Next Milestones (Pending)
+- **Live Cloud Credentials & Connectors:** Wire real Azure ARM SDK (`Azure.ResourceManager.Compute`) for live VM operations + configure production Microsoft Entra ID & Azure OpenAI endpoints
+- **V3:** Ariba Procurement Plugin + SharePoint / Azure AI Search RAG Knowledge Provider (replacing `MockKnowledgeProvider`)
+- **V4:** Microsoft Teams Bot integration + Semantic Kernel automatic function/tool calling
+- **Repo Hygiene & CI/CD:** Prune 20+ legacy merged feature branches on GitHub + add GitHub Actions CI (`dotnet build`, `dotnet test`, `dotnet list package --vulnerable`)

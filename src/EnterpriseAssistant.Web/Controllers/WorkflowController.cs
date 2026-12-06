@@ -20,17 +20,20 @@ public sealed class WorkflowController : ControllerBase
     private readonly IssuePlugin _issuePlugin;
     private readonly PocPlugin _pocPlugin;
     private readonly WeekendExclusionPlugin _weekendPlugin;
+    private readonly AzureVmPlugin _azureVmPlugin;
     private readonly IActivityFeedService _activityFeedService;
 
     public WorkflowController(
         IssuePlugin issuePlugin,
         PocPlugin pocPlugin,
         WeekendExclusionPlugin weekendPlugin,
+        AzureVmPlugin azureVmPlugin,
         IActivityFeedService activityFeedService)
     {
         _issuePlugin = issuePlugin;
         _pocPlugin = pocPlugin;
         _weekendPlugin = weekendPlugin;
+        _azureVmPlugin = azureVmPlugin;
         _activityFeedService = activityFeedService;
     }
 
@@ -62,5 +65,15 @@ public sealed class WorkflowController : ControllerBase
         var response = _weekendPlugin.CreateWeekendExclusion(request, User);
         _activityFeedService.AddActivity($"Weekend Exclusion Submitted - {response.ApplicationName}");
         return Created($"/api/workflow/weekend/{response.Id}", response);
+    }
+
+    [HttpPost("azure-vm")]
+    [ProducesResponseType(typeof(AzureVmActionResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public IActionResult ExecuteAzureVmAction([FromBody] AzureVmActionRequest request)
+    {
+        var response = _azureVmPlugin.ExecuteAction(request, User);
+        _activityFeedService.AddActivity($"Azure VM {response.Action} - {response.VmName}");
+        return Created($"/api/workflow/azure-vm/{response.Id}", response);
     }
 }

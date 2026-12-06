@@ -35,9 +35,12 @@ coverage/
 *.pdb
 *.cache
 
-# Azure
+# Azure & Local Persistence
 local.settings.json
 appsettings.Development.json
+*.db
+*.db-shm
+*.db-wal
 src/EnterpriseAssistant.Web/Services/AssistantOrchestrator.zip
 
 # Code backups
