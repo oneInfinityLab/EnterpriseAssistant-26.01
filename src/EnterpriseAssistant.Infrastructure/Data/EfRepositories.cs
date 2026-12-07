@@ -183,16 +183,19 @@ public sealed class EfAzureVmRepository : IAzureVmRepository
     public AzureVmActionResponse CreateAction(
         AzureVmActionRequest request,
         string requestedById,
-        string requestedByName)
+        string requestedByName,
+        string? statusOverride = null)
     {
-        var status = request.Action switch
-        {
-            "Status" => "Running (Simulated)",
-            "Start" => "Start Queued",
-            "Stop" => "Stop Queued",
-            "Restart" => "Restart Queued",
-            _ => "Queued"
-        };
+        var status = !string.IsNullOrWhiteSpace(statusOverride)
+            ? statusOverride
+            : request.Action switch
+            {
+                "Status" => "Running (Simulated)",
+                "Start" => "Start Queued",
+                "Stop" => "Stop Queued",
+                "Restart" => "Restart Queued",
+                _ => "Queued"
+            };
 
         var action = new AzureVmActionResponse
         {
@@ -211,6 +214,29 @@ public sealed class EfAzureVmRepository : IAzureVmRepository
         db.AzureVmActions.Add(action);
         db.SaveChanges();
         return action;
+    }
+
+    public AzureVmActionResponse? GetActionByIdForRequester(string id, string requestedById)
+    {
+        using var db = _factory.CreateDbContext();
+        return db.AzureVmActions.AsNoTracking()
+            .FirstOrDefault(a => a.Id == id && a.RequestedById == requestedById);
+    }
+
+    public AzureVmActionResponse? UpdateActionStatus(string id, string requestedById, string newStatus)
+    {
+        using var db = _factory.CreateDbContext();
+        var updated = db.AzureVmActions
+            .Where(a => a.Id == id && a.RequestedById == requestedById)
+            .ExecuteUpdate(s => s.SetProperty(a => a.Status, newStatus));
+
+        if (updated == 0)
+        {
+            return null;
+        }
+
+        return db.AzureVmActions.AsNoTracking()
+            .FirstOrDefault(a => a.Id == id && a.RequestedById == requestedById);
     }
 
     public IReadOnlyList<AzureVmActionResponse> GetActionsByRequesterId(string requestedById)
@@ -277,16 +303,19 @@ public sealed class InMemoryAzureVmRepository : IAzureVmRepository
     public AzureVmActionResponse CreateAction(
         AzureVmActionRequest request,
         string requestedById,
-        string requestedByName)
+        string requestedByName,
+        string? statusOverride = null)
     {
-        var status = request.Action switch
-        {
-            "Status" => "Running (Simulated)",
-            "Start" => "Start Queued",
-            "Stop" => "Stop Queued",
-            "Restart" => "Restart Queued",
-            _ => "Queued"
-        };
+        var status = !string.IsNullOrWhiteSpace(statusOverride)
+            ? statusOverride
+            : request.Action switch
+            {
+                "Status" => "Running (Simulated)",
+                "Start" => "Start Queued",
+                "Stop" => "Stop Queued",
+                "Restart" => "Restart Queued",
+                _ => "Queued"
+            };
 
         var action = new AzureVmActionResponse
         {
@@ -307,6 +336,46 @@ public sealed class InMemoryAzureVmRepository : IAzureVmRepository
         }
 
         return action;
+    }
+
+    public AzureVmActionResponse? GetActionByIdForRequester(string id, string requestedById)
+    {
+        lock (_lock)
+        {
+            return _actions.FirstOrDefault(a =>
+                a.Id.Equals(id, StringComparison.OrdinalIgnoreCase) &&
+                a.RequestedById.Equals(requestedById, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    public AzureVmActionResponse? UpdateActionStatus(string id, string requestedById, string newStatus)
+    {
+        lock (_lock)
+        {
+            var index = _actions.FindIndex(a =>
+                a.Id.Equals(id, StringComparison.OrdinalIgnoreCase) &&
+                a.RequestedById.Equals(requestedById, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                return null;
+            }
+
+            var current = _actions[index];
+            var updated = new AzureVmActionResponse
+            {
+                Id = current.Id,
+                VmName = current.VmName,
+                ResourceGroup = current.ResourceGroup,
+                Action = current.Action,
+                Status = newStatus,
+                Justification = current.Justification,
+                RequestedById = current.RequestedById,
+                RequestedBy = current.RequestedBy,
+                RequestedDate = current.RequestedDate
+            };
+            _actions[index] = updated;
+            return updated;
+        }
     }
 
     public IReadOnlyList<AzureVmActionResponse> GetActionsByRequesterId(string requestedById)
@@ -333,6 +402,142 @@ public sealed class InMemoryAzureVmRepository : IAzureVmRepository
         lock (_lock)
         {
             return _actions.ToList();
+        }
+    }
+}
+
+public sealed class EfAribaRepository : IAribaRepository
+{
+    private const decimal ManagerApprovalThreshold = 5000m;
+    private readonly IDbContextFactory<EnterpriseAssistantDbContext> _factory;
+
+    public EfAribaRepository(IDbContextFactory<EnterpriseAssistantDbContext> factory) => _factory = factory;
+
+    public AribaRequisitionResponse CreateRequisition(
+        AribaRequisitionRequest request,
+        string requestedById,
+        string requestedByName)
+    {
+        var req = new AribaRequisitionResponse
+        {
+            Id = Guid.NewGuid().ToString(),
+            ItemDescription = request.ItemDescription.Trim(),
+            Vendor = request.Vendor.Trim(),
+            EstimatedCost = request.EstimatedCost,
+            CostCenter = request.CostCenter.Trim(),
+            Justification = request.Justification.Trim(),
+            Status = request.EstimatedCost >= ManagerApprovalThreshold ? "PendingApproval" : "AutoApproved",
+            RequestedById = requestedById,
+            RequestedBy = string.IsNullOrWhiteSpace(requestedByName) ? requestedById : requestedByName,
+            RequestedDate = DateTime.UtcNow
+        };
+
+        using var db = _factory.CreateDbContext();
+        db.AribaRequisitions.Add(req);
+        db.SaveChanges();
+        return req;
+    }
+
+    public AribaRequisitionResponse? ApproveRequisition(string id)
+    {
+        using var db = _factory.CreateDbContext();
+        var entity = db.AribaRequisitions.FirstOrDefault(r => r.Id == id);
+        if (entity is null) return null;
+        entity.Status = "Approved";
+        db.SaveChanges();
+        return entity;
+    }
+
+    public IReadOnlyList<AribaRequisitionResponse> GetRequisitionsByRequesterId(string requestedById)
+    {
+        using var db = _factory.CreateDbContext();
+        return db.AribaRequisitions.AsNoTracking()
+            .Where(r => r.RequestedById == requestedById)
+            .OrderByDescending(r => r.RequestedDate)
+            .ToList();
+    }
+
+    public int GetRequisitionCount()
+    {
+        using var db = _factory.CreateDbContext();
+        return db.AribaRequisitions.Count();
+    }
+
+    public IReadOnlyList<AribaRequisitionResponse> GetAll()
+    {
+        using var db = _factory.CreateDbContext();
+        return db.AribaRequisitions.AsNoTracking().ToList();
+    }
+}
+
+public sealed class InMemoryAribaRepository : IAribaRepository
+{
+    private const decimal ManagerApprovalThreshold = 5000m;
+    private readonly object _lock = new();
+    private readonly List<AribaRequisitionResponse> _items = new();
+
+    public AribaRequisitionResponse CreateRequisition(
+        AribaRequisitionRequest request,
+        string requestedById,
+        string requestedByName)
+    {
+        var req = new AribaRequisitionResponse
+        {
+            Id = Guid.NewGuid().ToString(),
+            ItemDescription = request.ItemDescription.Trim(),
+            Vendor = request.Vendor.Trim(),
+            EstimatedCost = request.EstimatedCost,
+            CostCenter = request.CostCenter.Trim(),
+            Justification = request.Justification.Trim(),
+            Status = request.EstimatedCost >= ManagerApprovalThreshold ? "PendingApproval" : "AutoApproved",
+            RequestedById = requestedById,
+            RequestedBy = string.IsNullOrWhiteSpace(requestedByName) ? requestedById : requestedByName,
+            RequestedDate = DateTime.UtcNow
+        };
+
+        lock (_lock)
+        {
+            _items.Add(req);
+        }
+
+        return req;
+    }
+
+    public AribaRequisitionResponse? ApproveRequisition(string id)
+    {
+        lock (_lock)
+        {
+            var item = _items.FirstOrDefault(r => r.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (item is null) return null;
+            item.Status = "Approved";
+            return item;
+        }
+    }
+
+    public IReadOnlyList<AribaRequisitionResponse> GetRequisitionsByRequesterId(string requestedById)
+    {
+        lock (_lock)
+        {
+            return _items
+                .Where(r => r.RequestedById.Equals(requestedById, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(r => r.RequestedDate)
+                .ToList();
+        }
+    }
+
+    public int GetRequisitionCount()
+    {
+        lock (_lock)
+        {
+            return _items.Count;
+        }
+    }
+
+    public IReadOnlyList<AribaRequisitionResponse> GetAll()
+    {
+        lock (_lock)
+        {
+            return _items.ToList();
         }
     }
 }

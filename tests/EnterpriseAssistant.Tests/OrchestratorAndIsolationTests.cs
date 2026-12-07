@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using EnterpriseAssistant.Core.Models;
 using EnterpriseAssistant.Infrastructure.AI;
 using EnterpriseAssistant.Infrastructure.Authentication;
+using EnterpriseAssistant.Infrastructure.Cloud;
 using EnterpriseAssistant.Infrastructure.Configuration;
 using EnterpriseAssistant.Infrastructure.Data;
 using EnterpriseAssistant.Infrastructure.Knowledge;
@@ -40,19 +41,25 @@ public sealed class OrchestratorAndIsolationTests
         var pocRepo = new InMemoryPocRepository();
         var weekendRepo = new InMemoryWeekendExclusionRepository();
         var vmRepo = new InMemoryAzureVmRepository();
+        var aribaRepo = new InMemoryAribaRepository();
+        var vmExecutor = new ArmAzureVmExecutor(
+            Options.Create(new AzureComputeOptions()),
+            NullLogger<ArmAzureVmExecutor>.Instance);
         var activityFeed = new ActivityFeedService();
         var memory = new InMemoryConversationService();
-        var knowledgePlugin = new KnowledgeSearchPlugin(new MockKnowledgeProvider());
+        var knowledgePlugin = new KnowledgeSearchPlugin(new RagKnowledgeProvider());
         var issuePlugin = new IssuePlugin(issueRepo, userContext);
         var pocPlugin = new PocPlugin(pocRepo, userContext);
         var weekendPlugin = new WeekendExclusionPlugin(weekendRepo, userContext);
-        var azureVmPlugin = new AzureVmPlugin(vmRepo, userContext);
+        var azureVmPlugin = new AzureVmPlugin(vmRepo, userContext, vmExecutor);
+        var aribaPlugin = new AribaPlugin(aribaRepo, userContext);
         var registry = new PluginRegistry();
         registry.RegisterPlugin(knowledgePlugin);
         registry.RegisterPlugin(issuePlugin);
         registry.RegisterPlugin(pocPlugin);
         registry.RegisterPlugin(weekendPlugin);
         registry.RegisterPlugin(azureVmPlugin);
+        registry.RegisterPlugin(aribaPlugin);
 
         var orchestrator = new AssistantOrchestrator(
             kernelFactory,
@@ -65,6 +72,7 @@ public sealed class OrchestratorAndIsolationTests
             pocPlugin,
             weekendPlugin,
             azureVmPlugin,
+            aribaPlugin,
             activityFeed,
             NullLogger<AssistantOrchestrator>.Instance);
 
@@ -119,6 +127,7 @@ public sealed class OrchestratorAndIsolationTests
         var pocRepo = new InMemoryPocRepository();
         var weekendRepo = new InMemoryWeekendExclusionRepository();
         var vmRepo = new InMemoryAzureVmRepository();
+        var aribaRepo = new InMemoryAribaRepository();
         var activityFeed = new ActivityFeedService();
         var registry = new PluginRegistry();
         var userContext = new UserContextService();
@@ -127,7 +136,10 @@ public sealed class OrchestratorAndIsolationTests
 
         var options = Options.Create(new AzureOpenAIOptions());
         var azureOpenAi = new AzureOpenAIService(new KernelFactory(options), options);
-        var dashboard = new DashboardService(issueRepo, pocRepo, weekendRepo, vmRepo, activityFeed, registry, azureOpenAi);
+        var vmExecutor = new ArmAzureVmExecutor(
+            Options.Create(new AzureComputeOptions()),
+            NullLogger<ArmAzureVmExecutor>.Instance);
+        var dashboard = new DashboardService(issueRepo, pocRepo, weekendRepo, vmRepo, aribaRepo, activityFeed, registry, azureOpenAi, vmExecutor);
 
         issueRepo.CreateIssue(new IssueRequest { Title = "First Issue" }, "u1", "User 1");
         System.Threading.Thread.Sleep(15);
@@ -141,5 +153,16 @@ public sealed class OrchestratorAndIsolationTests
         var health = dashboard.GetPluginHealth();
         Assert.Contains(health, p => p.PluginName == nameof(IssuePlugin) && p.Status == "Healthy");
         Assert.Contains(health, p => p.PluginName == "Azure OpenAI" && p.Status == "Demo Mode");
+    }
+
+    [Fact]
+    public async Task RagKnowledgeProvider_RanksRelevantPolicyFirst_WithRagScore()
+    {
+        var rag = new RagKnowledgeProvider();
+        var result = await rag.SearchAsync("ariba procurement approval threshold");
+
+        Assert.NotEmpty(result.Results);
+        Assert.Contains("Ariba", result.Results.First().Title);
+        Assert.Contains("RAG Score", result.Results.First().Title);
     }
 }

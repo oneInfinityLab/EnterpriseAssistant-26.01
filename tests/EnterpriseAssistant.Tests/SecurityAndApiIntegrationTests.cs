@@ -172,4 +172,119 @@ public sealed class SecurityAndApiIntegrationTests : IClassFixture<WebApplicatio
         var listJson = await listResp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Contains("vm-analytics-02", listJson.GetProperty("response").GetString()!);
     }
+
+    [Fact]
+    public async Task Workflow_AribaRequisition_EnforcesApprovalThreshold_AndPersistsToSqlite()
+    {
+        var client = _factory.CreateClient();
+
+        // >= 5000 => PendingApproval
+        var highResp = await client.PostAsJsonAsync("/api/workflow/ariba", new
+        {
+            itemDescription = "Enterprise GPU Cluster Reservation",
+            vendor = "Azure Marketplace",
+            estimatedCost = 12500,
+            costCenter = "CC-4100-IT",
+            justification = "Q4 AI workload scaling"
+        });
+        Assert.Equal(HttpStatusCode.Created, highResp.StatusCode);
+        var highJson = await highResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("PendingApproval", highJson.GetProperty("status").GetString());
+        var reqId = highJson.GetProperty("id").GetString()!;
+
+        // Approve endpoint transitions to Approved
+        var approveResp = await client.PostAsync($"/api/workflow/ariba/{reqId}/approve", null);
+        Assert.Equal(HttpStatusCode.OK, approveResp.StatusCode);
+        var approvedJson = await approveResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Approved", approvedJson.GetProperty("status").GetString());
+
+        // < 5000 => AutoApproved
+        var lowResp = await client.PostAsJsonAsync("/api/workflow/ariba", new
+        {
+            itemDescription = "Team Figma Licenses",
+            vendor = "Figma Inc",
+            estimatedCost = 1200,
+            costCenter = "CC-4100-IT"
+        });
+        Assert.Equal(HttpStatusCode.Created, lowResp.StatusCode);
+        var lowJson = await lowResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("AutoApproved", lowJson.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Chat_AribaCommand_CreatesAndListsRequisitions()
+    {
+        var client = _factory.CreateClient();
+        var createResp = await client.PostAsJsonAsync("/api/chat", new
+        {
+            message = "create ariba JetBrains Rider Licenses",
+            sessionId = "ariba-chat-session"
+        });
+        Assert.Equal(HttpStatusCode.OK, createResp.StatusCode);
+        var createJson = await createResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("Ariba Requisition Submitted", createJson.GetProperty("response").GetString()!);
+
+        var listResp = await client.PostAsJsonAsync("/api/chat", new
+        {
+            message = "my ariba",
+            sessionId = "ariba-chat-session"
+        });
+        Assert.Equal(HttpStatusCode.OK, listResp.StatusCode);
+        var listJson = await listResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("JetBrains Rider Licenses", listJson.GetProperty("response").GetString()!);
+    }
+
+    [Fact]
+    public async Task Plugins_ToolsEndpoint_ExposesAllSemanticKernelFunctions()
+    {
+        var client = _factory.CreateClient();
+        var resp = await client.GetAsync("/api/plugins/tools");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var json = await resp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("EnterpriseOps", json.GetProperty("pluginName").GetString());
+        Assert.Equal(7, json.GetProperty("toolCount").GetInt32());
+        Assert.Contains(
+            json.GetProperty("tools").EnumerateArray(),
+            t => t.GetProperty("name").GetString() == "create_issue");
+        Assert.Contains(
+            json.GetProperty("tools").EnumerateArray(),
+            t => t.GetProperty("name").GetString() == "execute_azure_vm_action");
+    }
+
+    [Fact]
+    public async Task TeamsBot_HandlesMessage_IsolatesByTeamsUser_AndReturnsAdaptiveCardV15()
+    {
+        var client = _factory.CreateClient();
+
+        // Alice creates an issue from Teams
+        var aliceCreate = await client.PostAsJsonAsync("/api/teams/messages", new
+        {
+            type = "message",
+            channelId = "msteams",
+            text = "create issue Teams SSO login glitch",
+            from = new { id = "teams-alice-01", name = "Alice Teams" },
+            conversation = new { id = "conv-alice" }
+        });
+        Assert.Equal(HttpStatusCode.OK, aliceCreate.StatusCode);
+        var aliceJson = await aliceCreate.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("Issue Created", aliceJson.GetProperty("text").GetString()!);
+
+        var card = aliceJson.GetProperty("attachments")[0];
+        Assert.Equal("application/vnd.microsoft.card.adaptive", card.GetProperty("contentType").GetString());
+        Assert.Equal("1.5", card.GetProperty("content").GetProperty("version").GetString());
+
+        // Bob queries his issues from Teams and must NOT see Alice's issue
+        var bobList = await client.PostAsJsonAsync("/api/teams/messages", new
+        {
+            type = "message",
+            channelId = "msteams",
+            text = "my issues",
+            from = new { id = "teams-bob-02", name = "Bob Teams" },
+            conversation = new { id = "conv-bob" }
+        });
+        Assert.Equal(HttpStatusCode.OK, bobList.StatusCode);
+        var bobJson = await bobList.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("No Issues found", bobJson.GetProperty("text").GetString()!);
+    }
 }

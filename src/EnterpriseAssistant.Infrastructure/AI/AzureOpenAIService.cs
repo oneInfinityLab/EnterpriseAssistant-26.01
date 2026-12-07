@@ -25,6 +25,6 @@ public sealed class AzureOpenAIService
     {
         return !string.IsNullOrWhiteSpace(_options.Endpoint) &&
                !string.IsNullOrWhiteSpace(_options.DeploymentName) &&
-               !string.IsNullOrWhiteSpace(_options.ApiKey);
+               (!string.IsNullOrWhiteSpace(_options.ApiKey) || _options.UseManagedIdentity);
     }
 }

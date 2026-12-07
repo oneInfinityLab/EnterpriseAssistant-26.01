@@ -24,7 +24,8 @@
         issueForm: { label: "Raise Issue", title: "Raise Issue" },
         pocForm: { label: "Request POC", title: "Request POC" },
         weekendForm: { label: "Weekend Exclusions", title: "Weekend Exclusion" },
-        azureVmForm: { label: "Azure VM Actions", title: "Azure VM Action" }
+        azureVmForm: { label: "Azure VM Actions", title: "Azure VM Action" },
+        aribaForm: { label: "Ariba Procurement", title: "Ariba Requisition" }
     };
 
     // --- DOM References ---
@@ -62,6 +63,7 @@
         pocForm: document.getElementById("pocForm"),
         weekendForm: document.getElementById("weekendForm"),
         azureVmForm: document.getElementById("azureVmForm"),
+        aribaForm: document.getElementById("aribaForm"),
 
         messages: document.getElementById("messages"),
         messageInput: document.getElementById("messageInput"),
@@ -265,6 +267,7 @@
         el.pocForm.hidden = view !== "pocForm";
         el.weekendForm.hidden = view !== "weekendForm";
         el.azureVmForm.hidden = view !== "azureVmForm";
+        el.aribaForm.hidden = view !== "aribaForm";
         state.dirtyFormId = isWorkflow ? view : null;
 
         document.querySelectorAll(".nav-btn").forEach(btn => {
@@ -277,7 +280,8 @@
             issueForm: "Raise Issue",
             pocForm: "Request POC",
             weekendForm: "Weekend Exclusions",
-            azureVmForm: "Azure VM Actions"
+            azureVmForm: "Azure VM Actions",
+            aribaForm: "Ariba Procurement"
         };
         el.workspaceHeading.textContent = titles[view] || "Chat Assistant";
 
@@ -297,6 +301,9 @@
         } else if (view === "azureVmForm") {
             document.getElementById("vmName").focus();
             updateFormProgress();
+        } else if (view === "aribaForm") {
+            document.getElementById("aribaItem").focus();
+            updateFormProgress();
         } else {
             el.messageInput.focus();
         }
@@ -313,6 +320,10 @@
         if (formId === "azureVmForm") {
             document.getElementById("vmResourceGroup").value = "rg-enterprise-prod";
             document.getElementById("vmAction").value = "Status";
+        }
+        if (formId === "aribaForm") {
+            document.getElementById("aribaCost").value = "2500";
+            document.getElementById("aribaCostCenter").value = "CC-4100-IT";
         }
         form.querySelectorAll(".inline-error").forEach(e => { e.hidden = true; e.textContent = ""; });
         updateFormProgress();
@@ -332,6 +343,11 @@
         const vmNameOk = document.getElementById("vmName").value.trim().length >= 2;
         const rgOk = document.getElementById("vmResourceGroup").value.trim().length >= 2;
         document.getElementById("azureVmProgressPill").textContent = `${(vmNameOk ? 1 : 0) + (rgOk ? 1 : 0)} / 2 ready`;
+
+        const aribaItemOk = document.getElementById("aribaItem").value.trim().length >= 3;
+        const aribaVendorOk = document.getElementById("aribaVendor").value.trim().length >= 2;
+        const aribaCcOk = document.getElementById("aribaCostCenter").value.trim().length >= 2;
+        document.getElementById("aribaProgressPill").textContent = `${(aribaItemOk ? 1 : 0) + (aribaVendorOk ? 1 : 0) + (aribaCcOk ? 1 : 0)} / 3 ready`;
     }
 
     // --- IKEA Effect: Pinned Workflows & Panel Preferences ---
@@ -613,6 +629,8 @@
         document.getElementById("weekendCount").textContent = String(m.weekendExclusionCount ?? 0);
         const vmEl = document.getElementById("azureVmCount");
         if (vmEl) vmEl.textContent = String(m.azureVmActionCount ?? 0);
+        const aribaEl = document.getElementById("aribaCount");
+        if (aribaEl) aribaEl.textContent = String(m.aribaRequisitionCount ?? 0);
     }
 
     function renderAnalytics(a) {
@@ -626,7 +644,8 @@
             { label: "Issues", pct: a.issuePercentage ?? 0 },
             { label: "POCs", pct: a.pocPercentage ?? 0 },
             { label: "Weekend Exclusions", pct: a.weekendPercentage ?? 0 },
-            { label: "Azure VMs", pct: a.azureVmPercentage ?? 0 }
+            { label: "Azure VMs", pct: a.azureVmPercentage ?? 0 },
+            { label: "Ariba POs", pct: a.aribaPercentage ?? 0 }
         ];
 
         bars.forEach(b => {
@@ -771,10 +790,7 @@
     document.getElementById("btnPoc").addEventListener("click", () => requestViewSwitch("pocForm"));
     document.getElementById("btnWeekend").addEventListener("click", () => requestViewSwitch("weekendForm"));
     document.getElementById("btnAzureVm").addEventListener("click", () => requestViewSwitch("azureVmForm"));
-    document.getElementById("btnAriba").addEventListener("click", () => {
-        applyView("chat");
-        sendMessage("ariba");
-    });
+    document.getElementById("btnAriba").addEventListener("click", () => requestViewSwitch("aribaForm"));
 
     el.btnOpenSidebar.addEventListener("click", openMobileSidebar);
     el.btnCloseSidebar.addEventListener("click", closeMobileSidebar);
@@ -862,7 +878,7 @@
         });
     });
 
-    ["issueTitle", "pocName", "applicationName", "weekendDate", "vmName", "vmResourceGroup"].forEach(id => {
+    ["issueTitle", "pocName", "applicationName", "weekendDate", "vmName", "vmResourceGroup", "aribaItem", "aribaVendor", "aribaCostCenter"].forEach(id => {
         document.getElementById(id)?.addEventListener("input", updateFormProgress);
     });
 
@@ -918,10 +934,64 @@
         }
     }
 
+    async function handleAribaSubmit(event) {
+        event.preventDefault();
+        const errBox = document.getElementById("aribaFormError");
+        errBox.hidden = true;
+
+        const itemDescription = document.getElementById("aribaItem").value.trim();
+        const vendor = document.getElementById("aribaVendor").value.trim();
+        const estimatedCost = Number(document.getElementById("aribaCost").value);
+        const costCenter = document.getElementById("aribaCostCenter").value.trim();
+        const justification = document.getElementById("aribaJustification").value.trim();
+
+        if (itemDescription.length < 3 || vendor.length < 2) {
+            showFormError("aribaFormError", "Item description (3+ chars) and Vendor (2+ chars) are required.");
+            return;
+        }
+
+        const btn = document.getElementById("submitAriba");
+        btn.disabled = true;
+        btn.textContent = "Submitting...";
+        try {
+            const token = await ensureCsrfToken();
+            const headers = { "Content-Type": "application/json" };
+            if (token) headers["X-CSRF-TOKEN"] = token;
+
+            const response = await fetch("/api/workflow/ariba", {
+                method: "POST",
+                headers,
+                body: JSON.stringify({ itemDescription, vendor, estimatedCost, costCenter, justification })
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const result = await response.json();
+
+            appendWorkflowConfirmation("Ariba Requisition Submitted", result.id, [
+                `Item: ${result.itemDescription}`,
+                `Vendor: ${result.vendor}  •  Cost: $${Number(result.estimatedCost).toLocaleString()}`,
+                `Cost Center: ${result.costCenter}  •  Status: ${result.status}`
+            ]);
+
+            clearFormFields("aribaForm");
+            state.readiness.didWorkflow = true;
+            updateReadiness();
+            applyView("chat");
+            refreshDashboard();
+            showToast(`Ariba requisition ${result.status}`);
+        } catch (error) {
+            console.error(error);
+            showFormError("aribaFormError", "Unable to submit Ariba requisition. Please check your inputs.");
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "Submit Requisition";
+        }
+    }
+
     el.issueForm.addEventListener("submit", handleIssueSubmit);
     el.pocForm.addEventListener("submit", handlePocSubmit);
     el.weekendForm.addEventListener("submit", handleWeekendSubmit);
     el.azureVmForm.addEventListener("submit", handleAzureVmSubmit);
+    el.aribaForm.addEventListener("submit", handleAribaSubmit);
 
     el.sendButton.addEventListener("click", () => sendMessage());
     el.messageInput.addEventListener("keydown", e => {

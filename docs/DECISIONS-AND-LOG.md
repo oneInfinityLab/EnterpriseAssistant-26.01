@@ -16,6 +16,10 @@ This document records all architectural, security, UX, and engineering decisions
 | **Track P3: Tests, Docs & Hygiene** | Comprehensive xUnit + `WebApplicationFactory` suite, `README.md`, `ARCHITECTURE.md`, `LEARNING-GUIDE.md`, repo cleanup, final email | 2026-12-06 22:31 | 2026-12-06 22:33 | 2m | `v2.3.0-p3-quality` | Completed |
 | **Track V2: Persistence & Azure VM** | EF Core SQLite persistence (`EnterpriseAssistantDbContext` + EF repositories), full `AzureVmPlugin`, `/api/workflow/azure-vm`, chat VM commands, UI promotion with UX principles, 13/13 tests | 2026-12-06 22:36 | 2026-12-06 22:41 | 5m | `v2.4.0-v2-persistence-azurevm` | Completed |
 | **Track CI & Branch Isolation** | GitHub Actions CI (`ci.yml`), EF Core `InitialCreate` migration (`Migrate()`), prune 22 legacy merged branches, create isolated `track/v3-ariba-rag`, `track/v4-sk-tools-teams`, `track/v5-cloud-prod-deploy` | 2026-12-06 22:45 | 2026-12-06 22:49 | 4m | `v2.5.0-ci-migrations-hygiene` | Completed |
+| **Track V3: Ariba & RAG** | Approval-gated SAP Ariba Procurement workflow, EF migration `AddAribaRequisitions`, UI promotion, TF-IDF `RagKnowledgeProvider` | 2026-12-06 23:05 | 2026-12-06 23:07 | 2m | `v3.0.0-v3-ariba-rag` | Completed |
+| **Track V4: SK Tools & Teams** | Semantic Kernel `[KernelFunction]` auto tool calling (`UserScopedEnterpriseTools`), `/api/plugins/tools`, Microsoft Teams Bot Adaptive Card v1.5 adapter | 2026-12-06 23:07 | 2026-12-06 23:09 | 2m | `v4.0.0-v4-sk-tools-teams` | Completed |
+| **Track V5: Cloud Prod Deploy** | Non-root `Dockerfile`, Container Apps Bicep IaC (`infra/main.bicep`), EF provider switch (`Sqlite`/`SqlServer`/`Npgsql`), HTTPS Key Vault hook, approval-gated `ArmAzureVmExecutor`, `deploy-azure.yml`, 27/27 tests, 0 CVEs | 2026-12-07 02:07 | 2026-12-07 02:23 | 16m | `v5.0.0-cloud-prod` | Completed |
+| **Consolidation (`develop` → `main` PR #3)** | Cherry-picked `AGENTS.md` + `.agents/` across all tracks; merged V3 + V4 + V5 into `develop` (`579aa62`); 32/32 tests, 0 warnings, 0 CVEs, Linux Docker + Bicep CI green (`47742361379`) | 2026-12-07 08:50 | 2026-12-07 08:57 | 7m | PR [#3](https://github.com/oneInfinityLab/EnterpriseAssistant-26.01/pull/3) | Ready to Merge |
 
 ---
 
@@ -49,3 +53,7 @@ This document records all architectural, security, UX, and engineering decisions
   3. `track/v3-ariba-rag` — Isolated track for Ariba Procurement Plugin & RAG Knowledge Search.
   4. `track/v4-sk-tools-teams` — Isolated track for Semantic Kernel `[KernelFunction]` tool calling & Microsoft Teams Bot.
   5. `track/v5-cloud-prod-deploy` — Isolated track for live Azure ARM SDK, Entra ID/Key Vault production config, Dockerfile & IaC deployment.
+
+### D-005: Consolidated V3 + V4 + V5 Integration & 500-Line Module Hygiene (2026-12-07)
+- **Context:** After cutting isolated pre-releases `v3.0.0-v3-ariba-rag`, `v4.0.0-v4-sk-tools-teams`, and `v5.0.0-cloud-prod` (all green on CI), integrating all three tracks into `develop` introduced overlapping edits in `Program.cs`, `WorkflowController.cs`, `AssistantOrchestrator.cs`, `DatabaseProviderExtensions.cs`, and `UserScopedEnterpriseTools.cs`.
+- **Decision:** Integrate all three tracks sequentially onto `develop` (`579aa62`), extract conversational workflow/VM/Ariba handlers into `WorkflowChatHandler` so `AssistantOrchestrator.cs` remains under the 500-line ceiling (`426` lines), enforce `async` end-to-end in `UserScopedEnterpriseTools.ExecuteAzureVmActionAsync`, and open PR #3 (`develop` → `main`) with full CI verification (`build-test-audit` + `container-and-bicep-verify`).

@@ -18,26 +18,32 @@ public sealed class DashboardService
     private readonly IPocRepository _pocRepository;
     private readonly IWeekendExclusionRepository _weekendRepository;
     private readonly IAzureVmRepository _azureVmRepository;
+    private readonly IAribaRepository _aribaRepository;
     private readonly IActivityFeedService _activityFeedService;
     private readonly PluginRegistry _pluginRegistry;
     private readonly AzureOpenAIService _azureOpenAIService;
+    private readonly IAzureVmExecutor _azureVmExecutor;
 
     public DashboardService(
         IIssueRepository issueRepository,
         IPocRepository pocRepository,
         IWeekendExclusionRepository weekendRepository,
         IAzureVmRepository azureVmRepository,
+        IAribaRepository aribaRepository,
         IActivityFeedService activityFeedService,
         PluginRegistry pluginRegistry,
-        AzureOpenAIService azureOpenAIService)
+        AzureOpenAIService azureOpenAIService,
+        IAzureVmExecutor azureVmExecutor)
     {
         _issueRepository = issueRepository;
         _pocRepository = pocRepository;
         _weekendRepository = weekendRepository;
         _azureVmRepository = azureVmRepository;
+        _aribaRepository = aribaRepository;
         _activityFeedService = activityFeedService;
         _pluginRegistry = pluginRegistry;
         _azureOpenAIService = azureOpenAIService;
+        _azureVmExecutor = azureVmExecutor;
     }
 
     public DashboardSummaryDto GetSummary()
@@ -59,7 +65,8 @@ public sealed class DashboardService
             IssueCount = _issueRepository.GetIssueCount(),
             PocCount = _pocRepository.GetPocCount(),
             WeekendExclusionCount = _weekendRepository.GetWeekendExclusionCount(),
-            AzureVmActionCount = _azureVmRepository.GetActionCount()
+            AzureVmActionCount = _azureVmRepository.GetActionCount(),
+            AribaRequisitionCount = _aribaRepository.GetRequisitionCount()
         };
     }
 
@@ -107,6 +114,16 @@ public sealed class DashboardService
             }));
         }
 
+        foreach (var ariba in _aribaRepository.GetAll())
+        {
+            items.Add((ariba.RequestedDate, new RecentRequestDto
+            {
+                Type = "Ariba",
+                Id = ariba.Id,
+                Title = $"{ariba.ItemDescription} (${ariba.EstimatedCost:N0})"
+            }));
+        }
+
         return items
             .OrderByDescending(x => x.Timestamp)
             .Take(10)
@@ -135,6 +152,12 @@ public sealed class DashboardService
             Status = _azureOpenAIService.IsEnabled() ? "Healthy" : "Demo Mode"
         });
 
+        health.Add(new PluginHealthDto
+        {
+            PluginName = "Azure Compute (ARM)",
+            Status = _azureVmExecutor.IsLiveArmConfigured ? "Healthy" : "Simulated"
+        });
+
         return health;
     }
 
@@ -144,7 +167,8 @@ public sealed class DashboardService
         var pocCount = _pocRepository.GetPocCount();
         var weekendCount = _weekendRepository.GetWeekendExclusionCount();
         var vmCount = _azureVmRepository.GetActionCount();
-        var total = issueCount + pocCount + weekendCount + vmCount;
+        var aribaCount = _aribaRepository.GetRequisitionCount();
+        var total = issueCount + pocCount + weekendCount + vmCount + aribaCount;
 
         if (total == 0)
         {
@@ -160,7 +184,8 @@ public sealed class DashboardService
             ["Issue"] = issueCount,
             ["POC"] = pocCount,
             ["Weekend"] = weekendCount,
-            ["Azure VM"] = vmCount
+            ["Azure VM"] = vmCount,
+            ["Ariba"] = aribaCount
         };
 
         return new WorkflowAnalyticsDto
@@ -170,7 +195,8 @@ public sealed class DashboardService
             IssuePercentage = Math.Round(issueCount * 100.0 / total, 2),
             PocPercentage = Math.Round(pocCount * 100.0 / total, 2),
             WeekendPercentage = Math.Round(weekendCount * 100.0 / total, 2),
-            AzureVmPercentage = Math.Round(vmCount * 100.0 / total, 2)
+            AzureVmPercentage = Math.Round(vmCount * 100.0 / total, 2),
+            AribaPercentage = Math.Round(aribaCount * 100.0 / total, 2)
         };
     }
 }

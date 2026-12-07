@@ -16,6 +16,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
+using Microsoft.SemanticKernel.Connectors.OpenAI;
 
 /// <summary>
 /// Central orchestrator coordinating conversation memory, plugin routing,
@@ -29,11 +30,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
     private readonly IConversationMemoryService _conversationMemoryService;
     private readonly IUserContextService _userContextService;
     private readonly PluginRegistry _pluginRegistry;
-    private readonly IssuePlugin _issuePlugin;
-    private readonly PocPlugin _pocPlugin;
-    private readonly WeekendExclusionPlugin _weekendExclusionPlugin;
-    private readonly AzureVmPlugin _azureVmPlugin;
-    private readonly IActivityFeedService _activityFeedService;
+    private readonly WorkflowChatHandler _workflowChatHandler;
     private readonly ILogger<AssistantOrchestrator> _logger;
 
     private static readonly string[] KnowledgeSearchKeywords =
@@ -61,6 +58,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         PocPlugin pocPlugin,
         WeekendExclusionPlugin weekendExclusionPlugin,
         AzureVmPlugin azureVmPlugin,
+        AribaPlugin aribaPlugin,
         IActivityFeedService activityFeedService,
         ILogger<AssistantOrchestrator> logger)
     {
@@ -70,11 +68,13 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         _conversationMemoryService = conversationMemoryService;
         _userContextService = userContextService;
         _pluginRegistry = pluginRegistry;
-        _issuePlugin = issuePlugin;
-        _pocPlugin = pocPlugin;
-        _weekendExclusionPlugin = weekendExclusionPlugin;
-        _azureVmPlugin = azureVmPlugin;
-        _activityFeedService = activityFeedService;
+        _workflowChatHandler = new WorkflowChatHandler(
+            issuePlugin,
+            pocPlugin,
+            weekendExclusionPlugin,
+            azureVmPlugin,
+            aribaPlugin,
+            activityFeedService);
         _logger = logger;
     }
 
@@ -127,7 +127,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
             else
             {
                 var kernel = _kernelFactory.CreateKernel();
-                response = await InvokeKernelChatCompletionAsync(kernel, scopedSessionId, message, cancellationToken);
+                response = await InvokeKernelChatCompletionAsync(kernel, scopedSessionId, message, user, cancellationToken);
             }
 
             await StoreMessageAsync(scopedSessionId, "assistant", response);
@@ -261,22 +261,37 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
 
         if (normalizedMessage.Contains("my issues"))
         {
-            return GetMyIssues(user);
+            return _workflowChatHandler.GetMyIssues(user);
         }
 
         if (normalizedMessage.Contains("my pocs"))
         {
-            return GetMyPocs(user);
+            return _workflowChatHandler.GetMyPocs(user);
         }
 
         if (normalizedMessage.Contains("my weekend"))
         {
-            return GetMyWeekendExclusions(user);
+            return _workflowChatHandler.GetMyWeekendExclusions(user);
         }
 
         if (normalizedMessage.Contains("my vm") || normalizedMessage.Contains("my azure vm"))
         {
-            return GetMyAzureVmActions(user);
+            return _workflowChatHandler.GetMyAzureVmActions(user);
+        }
+
+        if (normalizedMessage.StartsWith("approve vm "))
+        {
+            return await _workflowChatHandler.ApproveAzureVmFromChatAsync(message, user);
+        }
+
+        if (normalizedMessage.Contains("my ariba"))
+        {
+            return _workflowChatHandler.GetMyAribaRequisitions(user);
+        }
+
+        if (normalizedMessage.StartsWith("create ariba "))
+        {
+            return _workflowChatHandler.CreateAribaFromChat(message, user);
         }
 
         if (normalizedMessage.StartsWith("start vm ") ||
@@ -284,7 +299,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
             normalizedMessage.StartsWith("restart vm ") ||
             normalizedMessage.StartsWith("status vm "))
         {
-            return ExecuteAzureVmFromChat(message, user);
+            return await _workflowChatHandler.ExecuteAzureVmFromChatAsync(message, user);
         }
 
         var discoveredPlugin = DiscoverPlugin(message);
@@ -306,17 +321,17 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
 
         if (plugin.Name == nameof(IssuePlugin) && normalizedMessage.Contains("create"))
         {
-            return CreateIssueFromChat(message, user);
+            return _workflowChatHandler.CreateIssueFromChat(message, user);
         }
 
         if (plugin.Name == nameof(PocPlugin) && normalizedMessage.Contains("create"))
         {
-            return CreatePocFromChat(message, user);
+            return _workflowChatHandler.CreatePocFromChat(message, user);
         }
 
         if (plugin.Name == nameof(WeekendExclusionPlugin) && normalizedMessage.Contains("create"))
         {
-            return CreateWeekendExclusionFromChat(message, user);
+            return _workflowChatHandler.CreateWeekendExclusionFromChat(message, user);
         }
 
         var response =
@@ -329,208 +344,6 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
             Success = true,
             Message = response
         };
-    }
-
-    private ChatResponse CreateIssueFromChat(string message, ClaimsPrincipal user)
-    {
-        var title = message
-            .Replace("create issue", string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Trim();
-
-        if (string.IsNullOrWhiteSpace(title))
-        {
-            title = "Issue created from chat";
-        }
-
-        var request = new IssueRequest
-        {
-            Title = title,
-            Description = "Created from Enterprise Assistant chat.",
-            Priority = "Medium"
-        };
-
-        var result = _issuePlugin.CreateIssue(request, user);
-        _activityFeedService.AddActivity($"Issue Created - {result.Title}");
-
-        return new ChatResponse
-        {
-            Success = true,
-            Message =
-                $"Issue Created\n" +
-                $"Id: {result.Id}\n" +
-                $"Title: {result.Title}\n" +
-                $"Priority: {result.Priority}\n" +
-                $"Status: {result.Status}\n" +
-                $"Created By: {result.CreatedBy}"
-        };
-    }
-
-    private ChatResponse CreatePocFromChat(string message, ClaimsPrincipal user)
-    {
-        var title = message
-            .Replace("create poc", string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Trim();
-
-        if (string.IsNullOrWhiteSpace(title))
-        {
-            title = "POC created from chat";
-        }
-
-        var request = new PocRequest
-        {
-            Title = title,
-            BusinessJustification = "Created from Enterprise Assistant chat."
-        };
-
-        var result = _pocPlugin.CreatePoc(request, user);
-        _activityFeedService.AddActivity($"POC Submitted - {result.Title}");
-
-        return new ChatResponse
-        {
-            Success = true,
-            Message =
-                $"POC Request Created\n" +
-                $"Id: {result.Id}\n" +
-                $"Title: {result.Title}\n" +
-                $"Status: {result.Status}\n" +
-                $"Requested By: {result.RequestedBy}"
-        };
-    }
-
-    private ChatResponse CreateWeekendExclusionFromChat(string message, ClaimsPrincipal user)
-    {
-        var applicationName = message
-            .Replace("create weekend", string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Trim();
-
-        if (string.IsNullOrWhiteSpace(applicationName))
-        {
-            applicationName = "Weekend request created from chat";
-        }
-
-        var request = new WeekendExclusionRequest
-        {
-            ApplicationName = applicationName
-        };
-
-        var result = _weekendExclusionPlugin.CreateWeekendExclusion(request, user);
-        _activityFeedService.AddActivity($"Weekend Exclusion Submitted - {result.ApplicationName}");
-
-        return new ChatResponse
-        {
-            Success = true,
-            Message =
-                $"Weekend Exclusion Submitted\n" +
-                $"Id: {result.Id}\n" +
-                $"Application: {result.ApplicationName}\n" +
-                $"Status: {result.Status}\n" +
-                $"Requested By: {result.RequestedBy}"
-        };
-    }
-
-    private ChatResponse GetMyIssues(ClaimsPrincipal user)
-    {
-        var results = _issuePlugin.GetMyIssues(user);
-        if (!results.Any())
-        {
-            return new ChatResponse { Success = true, Message = "No Issues found for your account." };
-        }
-
-        var sb = new StringBuilder();
-        sb.AppendLine($"My Issues ({results.Count})");
-        sb.AppendLine();
-        foreach (var issue in results)
-        {
-            sb.AppendLine($"• [{issue.Priority}] {issue.Title} ({issue.Status}) — ID: {issue.Id[..8]}");
-        }
-
-        return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };
-    }
-
-    private ChatResponse ExecuteAzureVmFromChat(string message, ClaimsPrincipal user)
-    {
-        var parts = message.Trim().Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
-        var rawAction = parts.Length > 0 ? parts[0] : "Status";
-        var action = char.ToUpperInvariant(rawAction[0]) + rawAction[1..].ToLowerInvariant();
-        var vmName = parts.Length >= 3 ? parts[2].Trim() : "vm-enterprise-01";
-
-        var result = _azureVmPlugin.ExecuteAction(new AzureVmActionRequest
-        {
-            VmName = vmName,
-            ResourceGroup = "rg-enterprise-prod",
-            Action = action,
-            Justification = "Initiated from Enterprise Assistant chat."
-        }, user);
-
-        _activityFeedService.AddActivity($"Azure VM {result.Action} - {result.VmName}");
-
-        return new ChatResponse
-        {
-            Success = true,
-            Message =
-                $"Azure VM Action Recorded\n" +
-                $"Id: {result.Id}\n" +
-                $"VM: {result.VmName} ({result.ResourceGroup})\n" +
-                $"Action: {result.Action} — Status: {result.Status}\n" +
-                $"Requested By: {result.RequestedBy}"
-        };
-    }
-
-    private ChatResponse GetMyAzureVmActions(ClaimsPrincipal user)
-    {
-        var results = _azureVmPlugin.GetMyVmActions(user);
-        if (!results.Any())
-        {
-            return new ChatResponse { Success = true, Message = "No Azure VM actions found for your account." };
-        }
-
-        var sb = new StringBuilder();
-        sb.AppendLine($"My Azure VM Actions ({results.Count})");
-        sb.AppendLine();
-        foreach (var item in results)
-        {
-            sb.AppendLine($"• [{item.Action}] {item.VmName} ({item.Status}) — ID: {item.Id[..8]}");
-        }
-
-        return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };
-    }
-
-    private ChatResponse GetMyPocs(ClaimsPrincipal user)
-    {
-        var results = _pocPlugin.GetMyPocs(user);
-        if (!results.Any())
-        {
-            return new ChatResponse { Success = true, Message = "No POC requests found for your account." };
-        }
-
-        var sb = new StringBuilder();
-        sb.AppendLine($"My POCs ({results.Count})");
-        sb.AppendLine();
-        foreach (var poc in results)
-        {
-            sb.AppendLine($"• {poc.Title} ({poc.Status}) — ID: {poc.Id[..8]}");
-        }
-
-        return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };
-    }
-
-    private ChatResponse GetMyWeekendExclusions(ClaimsPrincipal user)
-    {
-        var results = _weekendExclusionPlugin.GetWeekendExclusions(user);
-        if (!results.Any())
-        {
-            return new ChatResponse { Success = true, Message = "No Weekend Exclusion requests found for your account." };
-        }
-
-        var sb = new StringBuilder();
-        sb.AppendLine($"My Weekend Exclusions ({results.Count})");
-        sb.AppendLine();
-        foreach (var item in results)
-        {
-            sb.AppendLine($"• {item.ApplicationName} ({item.Status}) — ID: {item.Id[..8]}");
-        }
-
-        return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };
     }
 
     private static ChatResponse FormatKnowledgeSearchResponse(KnowledgeSearchResult searchResult)
@@ -563,12 +376,17 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         Kernel kernel,
         string scopedSessionId,
         string message,
+        ClaimsPrincipal user,
         CancellationToken cancellationToken)
     {
+        var toolset = _workflowChatHandler.CreateToolset(user, _knowledgeSearchPlugin);
+
+        kernel.Plugins.AddFromObject(toolset, "EnterpriseOps");
+
         var chatService = kernel.GetRequiredService<IChatCompletionService>();
         var history = new ChatHistory(
             "You are Enterprise Assistant, a concise, secure enterprise operations copilot. " +
-            "Help users with enterprise knowledge, support issues, POC requests, and weekend change exclusions.");
+            "Use the registered EnterpriseOps tools to search knowledge or execute user-requested workflows.");
 
         var conversation = await _conversationMemoryService.GetConversationAsync(scopedSessionId);
         if (conversation is not null)
@@ -590,7 +408,17 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
             history.AddUserMessage(message);
         }
 
-        var reply = await chatService.GetChatMessageContentAsync(history, cancellationToken: cancellationToken);
+        var settings = new OpenAIPromptExecutionSettings
+        {
+            FunctionChoiceBehavior = FunctionChoiceBehavior.Auto()
+        };
+
+        var reply = await chatService.GetChatMessageContentAsync(
+            history,
+            executionSettings: settings,
+            kernel: kernel,
+            cancellationToken: cancellationToken);
+
         return string.IsNullOrWhiteSpace(reply.Content)
             ? "I did not receive a response from the language model. Please try again."
             : reply.Content;

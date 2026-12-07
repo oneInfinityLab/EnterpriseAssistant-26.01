@@ -1,5 +1,6 @@
 namespace EnterpriseAssistant.Infrastructure.AI;
 
+using Azure.Identity;
 using EnterpriseAssistant.Infrastructure.Configuration;
 using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
@@ -18,13 +19,22 @@ public sealed class KernelFactory
         var builder = Kernel.CreateBuilder();
 
         if (!string.IsNullOrWhiteSpace(_options.Endpoint) &&
-            !string.IsNullOrWhiteSpace(_options.DeploymentName) &&
-            !string.IsNullOrWhiteSpace(_options.ApiKey))
+            !string.IsNullOrWhiteSpace(_options.DeploymentName))
         {
-            builder.AddAzureOpenAIChatCompletion(
-                deploymentName: _options.DeploymentName,
-                endpoint: _options.Endpoint,
-                apiKey: _options.ApiKey);
+            if (!string.IsNullOrWhiteSpace(_options.ApiKey))
+            {
+                builder.AddAzureOpenAIChatCompletion(
+                    deploymentName: _options.DeploymentName,
+                    endpoint: _options.Endpoint,
+                    apiKey: _options.ApiKey);
+            }
+            else if (_options.UseManagedIdentity)
+            {
+                builder.AddAzureOpenAIChatCompletion(
+                    deploymentName: _options.DeploymentName,
+                    endpoint: _options.Endpoint,
+                    credentials: new DefaultAzureCredential());
+            }
         }
 
         return builder.Build();
