@@ -19,6 +19,7 @@ public sealed class EnterpriseAssistantDbContext : DbContext
     public DbSet<PocResponse> Pocs => Set<PocResponse>();
     public DbSet<WeekendExclusionResponse> WeekendExclusions => Set<WeekendExclusionResponse>();
     public DbSet<AzureVmActionResponse> AzureVmActions => Set<AzureVmActionResponse>();
+    public DbSet<AribaRequisitionResponse> AribaRequisitions => Set<AribaRequisitionResponse>();
     public DbSet<ActivityLogEntity> ActivityLogs => Set<ActivityLogEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -45,6 +46,13 @@ public sealed class EnterpriseAssistantDbContext : DbContext
         });
 
         modelBuilder.Entity<AzureVmActionResponse>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.RequestedById);
+            e.HasIndex(x => x.RequestedDate);
+        });
+
+        modelBuilder.Entity<AribaRequisitionResponse>(e =>
         {
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.RequestedById);

@@ -64,14 +64,12 @@
                     </button>
                     <button class="pin-btn" type="button" data-pin="azureVmForm" title="Pin Azure VM Actions" aria-label="Pin Azure VM Actions">☆</button>
                 </div>
-            </div>
-
-            <div class="nav-group">
-                <div class="nav-label">Upcoming Integrations</div>
-                <button id="btnAriba" class="nav-btn nav-btn-muted" type="button">
-                    <span class="nav-btn-label">Ariba Operations</span>
-                    <span class="pill-soon">V3</span>
-                </button>
+                <div class="nav-row">
+                    <button id="btnAriba" class="nav-btn" type="button" data-view="aribaForm">
+                        <span class="nav-btn-label">Ariba Procurement</span>
+                    </button>
+                    <button class="pin-btn" type="button" data-pin="aribaForm" title="Pin Ariba Procurement" aria-label="Pin Ariba Procurement">☆</button>
+                </div>
             </div>
         </aside>
 
@@ -333,6 +331,57 @@
                             </div>
                         </div>
                     </form>
+
+                    <!-- Ariba Procurement Form (V3) -->
+                    <form id="aribaForm" class="workflow-form" hidden novalidate>
+                        <div class="surface-header">
+                            <div>
+                                <h2>Ariba Procurement Requisition</h2>
+                                <p class="muted-text">Under $5,000 is AutoApproved; $5,000+ routes to manager approval.</p>
+                            </div>
+                            <div class="form-header-actions">
+                                <span class="completion-pill" id="aribaProgressPill">1 / 3 ready</span>
+                                <button class="btn btn-ghost btn-sm close-panel-btn" type="button">Cancel</button>
+                            </div>
+                        </div>
+
+                        <div id="aribaFormError" class="inline-error" role="alert" hidden></div>
+
+                        <div class="field-row">
+                            <div class="field-group">
+                                <label class="field-label" for="aribaItem">Item / Service Description <span class="req">*</span></label>
+                                <input id="aribaItem" class="field-input" type="text" required minlength="3" maxlength="200" placeholder="e.g., 20x Visual Studio Enterprise Licenses" />
+                            </div>
+                            <div class="field-group">
+                                <label class="field-label" for="aribaVendor">Vendor <span class="req">*</span></label>
+                                <input id="aribaVendor" class="field-input" type="text" required minlength="2" maxlength="150" placeholder="e.g., Microsoft Licensing" />
+                            </div>
+                        </div>
+
+                        <div class="field-row">
+                            <div class="field-group">
+                                <label class="field-label" for="aribaCost">Estimated Cost (USD) <span class="req">*</span></label>
+                                <input id="aribaCost" class="field-input" type="number" min="1" max="10000000" value="2500" />
+                            </div>
+                            <div class="field-group">
+                                <label class="field-label" for="aribaCostCenter">Cost Center <span class="req">*</span></label>
+                                <input id="aribaCostCenter" class="field-input" type="text" required minlength="2" maxlength="50" value="CC-4100-IT" />
+                            </div>
+                        </div>
+
+                        <div class="field-group">
+                            <label class="field-label" for="aribaJustification">Business Justification</label>
+                            <textarea id="aribaJustification" class="field-textarea" rows="2" maxlength="1000" placeholder="Budget owner, project code, or renewal reference..."></textarea>
+                        </div>
+
+                        <div class="form-footer">
+                            <button type="button" class="btn btn-ghost btn-sm prefill-chat-btn" data-target="aribaItem">Use last chat message</button>
+                            <div class="form-footer-right">
+                                <button type="button" class="btn btn-outline close-panel-btn">Cancel</button>
+                                <button id="submitAriba" type="submit" class="btn btn-primary">Submit Requisition</button>
+                            </div>
+                        </div>
+                    </form>
                 </section>
 
                 <!-- Primary Chat Stream -->
@@ -380,6 +429,10 @@
                     <div class="kpi-tile">
                         <span class="kpi-value" id="azureVmCount">0</span>
                         <span class="kpi-label">Azure VMs</span>
+                    </div>
+                    <div class="kpi-tile">
+                        <span class="kpi-value" id="aribaCount">0</span>
+                        <span class="kpi-label">Ariba POs</span>
                     </div>
                 </div>
 

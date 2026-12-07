@@ -15,6 +15,24 @@ partial class EnterpriseAssistantDbContextModelSnapshot : ModelSnapshot
     {
         modelBuilder.HasAnnotation("ProductVersion", "8.0.11");
 
+        modelBuilder.Entity("EnterpriseAssistant.Core.Models.AribaRequisitionResponse", b =>
+        {
+            b.Property<string>("Id").HasColumnType("TEXT");
+            b.Property<string>("CostCenter").IsRequired().HasColumnType("TEXT");
+            b.Property<decimal>("EstimatedCost").HasColumnType("TEXT");
+            b.Property<string>("ItemDescription").IsRequired().HasColumnType("TEXT");
+            b.Property<string>("Justification").IsRequired().HasColumnType("TEXT");
+            b.Property<string>("RequestedBy").IsRequired().HasColumnType("TEXT");
+            b.Property<string>("RequestedById").IsRequired().HasColumnType("TEXT");
+            b.Property<DateTime>("RequestedDate").HasColumnType("TEXT");
+            b.Property<string>("Status").IsRequired().HasColumnType("TEXT");
+            b.Property<string>("Vendor").IsRequired().HasColumnType("TEXT");
+            b.HasKey("Id");
+            b.HasIndex("RequestedById");
+            b.HasIndex("RequestedDate");
+            b.ToTable("AribaRequisitions");
+        });
+
         modelBuilder.Entity("EnterpriseAssistant.Core.Models.AzureVmActionResponse", b =>
         {
             b.Property<string>("Id").HasColumnType("TEXT");

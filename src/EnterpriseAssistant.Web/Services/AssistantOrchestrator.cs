@@ -33,6 +33,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
     private readonly PocPlugin _pocPlugin;
     private readonly WeekendExclusionPlugin _weekendExclusionPlugin;
     private readonly AzureVmPlugin _azureVmPlugin;
+    private readonly AribaPlugin _aribaPlugin;
     private readonly IActivityFeedService _activityFeedService;
     private readonly ILogger<AssistantOrchestrator> _logger;
 
@@ -61,6 +62,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         PocPlugin pocPlugin,
         WeekendExclusionPlugin weekendExclusionPlugin,
         AzureVmPlugin azureVmPlugin,
+        AribaPlugin aribaPlugin,
         IActivityFeedService activityFeedService,
         ILogger<AssistantOrchestrator> logger)
     {
@@ -74,6 +76,7 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         _pocPlugin = pocPlugin;
         _weekendExclusionPlugin = weekendExclusionPlugin;
         _azureVmPlugin = azureVmPlugin;
+        _aribaPlugin = aribaPlugin;
         _activityFeedService = activityFeedService;
         _logger = logger;
     }
@@ -277,6 +280,16 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         if (normalizedMessage.Contains("my vm") || normalizedMessage.Contains("my azure vm"))
         {
             return GetMyAzureVmActions(user);
+        }
+
+        if (normalizedMessage.Contains("my ariba"))
+        {
+            return GetMyAribaRequisitions(user);
+        }
+
+        if (normalizedMessage.StartsWith("create ariba "))
+        {
+            return CreateAribaFromChat(message, user);
         }
 
         if (normalizedMessage.StartsWith("start vm ") ||
@@ -490,6 +503,56 @@ public sealed class AssistantOrchestrator : IAssistantOrchestrator
         foreach (var item in results)
         {
             sb.AppendLine($"• [{item.Action}] {item.VmName} ({item.Status}) — ID: {item.Id[..8]}");
+        }
+
+        return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };
+    }
+
+    private ChatResponse CreateAribaFromChat(string message, ClaimsPrincipal user)
+    {
+        var desc = message
+            .Replace("create ariba", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Trim();
+
+        if (string.IsNullOrWhiteSpace(desc)) desc = "Software license renewal";
+
+        var result = _aribaPlugin.CreateRequisition(new AribaRequisitionRequest
+        {
+            ItemDescription = desc,
+            Vendor = "Enterprise Preferred Vendor",
+            EstimatedCost = 2500m,
+            CostCenter = "CC-4100-IT",
+            Justification = "Created from Enterprise Assistant chat."
+        }, user);
+
+        _activityFeedService.AddActivity($"Ariba Requisition ({result.Status}) - {result.ItemDescription}");
+
+        return new ChatResponse
+        {
+            Success = true,
+            Message =
+                $"Ariba Requisition Submitted\n" +
+                $"Id: {result.Id}\n" +
+                $"Item: {result.ItemDescription}\n" +
+                $"Vendor: {result.Vendor}  •  Cost: ${result.EstimatedCost:N0}\n" +
+                $"Status: {result.Status}  •  Requested By: {result.RequestedBy}"
+        };
+    }
+
+    private ChatResponse GetMyAribaRequisitions(ClaimsPrincipal user)
+    {
+        var results = _aribaPlugin.GetMyRequisitions(user);
+        if (!results.Any())
+        {
+            return new ChatResponse { Success = true, Message = "No Ariba requisitions found for your account." };
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"My Ariba Requisitions ({results.Count})");
+        sb.AppendLine();
+        foreach (var item in results)
+        {
+            sb.AppendLine($"• [{item.Status}] {item.ItemDescription} (${item.EstimatedCost:N0}) — ID: {item.Id[..8]}");
         }
 
         return new ChatResponse { Success = true, Message = sb.ToString().TrimEnd() };

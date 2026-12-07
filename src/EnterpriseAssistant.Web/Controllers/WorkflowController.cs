@@ -21,6 +21,7 @@ public sealed class WorkflowController : ControllerBase
     private readonly PocPlugin _pocPlugin;
     private readonly WeekendExclusionPlugin _weekendPlugin;
     private readonly AzureVmPlugin _azureVmPlugin;
+    private readonly AribaPlugin _aribaPlugin;
     private readonly IActivityFeedService _activityFeedService;
 
     public WorkflowController(
@@ -28,12 +29,14 @@ public sealed class WorkflowController : ControllerBase
         PocPlugin pocPlugin,
         WeekendExclusionPlugin weekendPlugin,
         AzureVmPlugin azureVmPlugin,
+        AribaPlugin aribaPlugin,
         IActivityFeedService activityFeedService)
     {
         _issuePlugin = issuePlugin;
         _pocPlugin = pocPlugin;
         _weekendPlugin = weekendPlugin;
         _azureVmPlugin = azureVmPlugin;
+        _aribaPlugin = aribaPlugin;
         _activityFeedService = activityFeedService;
     }
 
@@ -75,5 +78,26 @@ public sealed class WorkflowController : ControllerBase
         var response = _azureVmPlugin.ExecuteAction(request, User);
         _activityFeedService.AddActivity($"Azure VM {response.Action} - {response.VmName}");
         return Created($"/api/workflow/azure-vm/{response.Id}", response);
+    }
+
+    [HttpPost("ariba")]
+    [ProducesResponseType(typeof(AribaRequisitionResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public IActionResult CreateAribaRequisition([FromBody] AribaRequisitionRequest request)
+    {
+        var response = _aribaPlugin.CreateRequisition(request, User);
+        _activityFeedService.AddActivity($"Ariba Requisition ({response.Status}) - {response.ItemDescription}");
+        return Created($"/api/workflow/ariba/{response.Id}", response);
+    }
+
+    [HttpPost("ariba/{id}/approve")]
+    [ProducesResponseType(typeof(AribaRequisitionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public IActionResult ApproveAribaRequisition(string id)
+    {
+        var response = _aribaPlugin.ApproveRequisition(id);
+        if (response is null) return NotFound();
+        _activityFeedService.AddActivity($"Ariba Requisition Approved - {response.ItemDescription}");
+        return Ok(response);
     }
 }

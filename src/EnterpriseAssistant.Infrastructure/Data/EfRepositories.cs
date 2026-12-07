@@ -336,3 +336,139 @@ public sealed class InMemoryAzureVmRepository : IAzureVmRepository
         }
     }
 }
+
+public sealed class EfAribaRepository : IAribaRepository
+{
+    private const decimal ManagerApprovalThreshold = 5000m;
+    private readonly IDbContextFactory<EnterpriseAssistantDbContext> _factory;
+
+    public EfAribaRepository(IDbContextFactory<EnterpriseAssistantDbContext> factory) => _factory = factory;
+
+    public AribaRequisitionResponse CreateRequisition(
+        AribaRequisitionRequest request,
+        string requestedById,
+        string requestedByName)
+    {
+        var req = new AribaRequisitionResponse
+        {
+            Id = Guid.NewGuid().ToString(),
+            ItemDescription = request.ItemDescription.Trim(),
+            Vendor = request.Vendor.Trim(),
+            EstimatedCost = request.EstimatedCost,
+            CostCenter = request.CostCenter.Trim(),
+            Justification = request.Justification.Trim(),
+            Status = request.EstimatedCost >= ManagerApprovalThreshold ? "PendingApproval" : "AutoApproved",
+            RequestedById = requestedById,
+            RequestedBy = string.IsNullOrWhiteSpace(requestedByName) ? requestedById : requestedByName,
+            RequestedDate = DateTime.UtcNow
+        };
+
+        using var db = _factory.CreateDbContext();
+        db.AribaRequisitions.Add(req);
+        db.SaveChanges();
+        return req;
+    }
+
+    public AribaRequisitionResponse? ApproveRequisition(string id)
+    {
+        using var db = _factory.CreateDbContext();
+        var entity = db.AribaRequisitions.FirstOrDefault(r => r.Id == id);
+        if (entity is null) return null;
+        entity.Status = "Approved";
+        db.SaveChanges();
+        return entity;
+    }
+
+    public IReadOnlyList<AribaRequisitionResponse> GetRequisitionsByRequesterId(string requestedById)
+    {
+        using var db = _factory.CreateDbContext();
+        return db.AribaRequisitions.AsNoTracking()
+            .Where(r => r.RequestedById == requestedById)
+            .OrderByDescending(r => r.RequestedDate)
+            .ToList();
+    }
+
+    public int GetRequisitionCount()
+    {
+        using var db = _factory.CreateDbContext();
+        return db.AribaRequisitions.Count();
+    }
+
+    public IReadOnlyList<AribaRequisitionResponse> GetAll()
+    {
+        using var db = _factory.CreateDbContext();
+        return db.AribaRequisitions.AsNoTracking().ToList();
+    }
+}
+
+public sealed class InMemoryAribaRepository : IAribaRepository
+{
+    private const decimal ManagerApprovalThreshold = 5000m;
+    private readonly object _lock = new();
+    private readonly List<AribaRequisitionResponse> _items = new();
+
+    public AribaRequisitionResponse CreateRequisition(
+        AribaRequisitionRequest request,
+        string requestedById,
+        string requestedByName)
+    {
+        var req = new AribaRequisitionResponse
+        {
+            Id = Guid.NewGuid().ToString(),
+            ItemDescription = request.ItemDescription.Trim(),
+            Vendor = request.Vendor.Trim(),
+            EstimatedCost = request.EstimatedCost,
+            CostCenter = request.CostCenter.Trim(),
+            Justification = request.Justification.Trim(),
+            Status = request.EstimatedCost >= ManagerApprovalThreshold ? "PendingApproval" : "AutoApproved",
+            RequestedById = requestedById,
+            RequestedBy = string.IsNullOrWhiteSpace(requestedByName) ? requestedById : requestedByName,
+            RequestedDate = DateTime.UtcNow
+        };
+
+        lock (_lock)
+        {
+            _items.Add(req);
+        }
+
+        return req;
+    }
+
+    public AribaRequisitionResponse? ApproveRequisition(string id)
+    {
+        lock (_lock)
+        {
+            var item = _items.FirstOrDefault(r => r.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (item is null) return null;
+            item.Status = "Approved";
+            return item;
+        }
+    }
+
+    public IReadOnlyList<AribaRequisitionResponse> GetRequisitionsByRequesterId(string requestedById)
+    {
+        lock (_lock)
+        {
+            return _items
+                .Where(r => r.RequestedById.Equals(requestedById, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(r => r.RequestedDate)
+                .ToList();
+        }
+    }
+
+    public int GetRequisitionCount()
+    {
+        lock (_lock)
+        {
+            return _items.Count;
+        }
+    }
+
+    public IReadOnlyList<AribaRequisitionResponse> GetAll()
+    {
+        lock (_lock)
+        {
+            return _items.ToList();
+        }
+    }
+}
