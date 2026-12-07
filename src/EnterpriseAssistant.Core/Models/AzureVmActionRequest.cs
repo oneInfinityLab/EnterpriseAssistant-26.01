@@ -21,4 +21,9 @@ public sealed class AzureVmActionRequest
 
     [StringLength(1000, ErrorMessage = "Justification cannot exceed 1000 characters.")]
     public string Justification { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Explicit approval confirmation required before Stop or Restart actions execute against Azure ARM.
+    /// </summary>
+    public bool Approved { get; init; }
 }

@@ -73,11 +73,30 @@ public sealed class WorkflowController : ControllerBase
     [HttpPost("azure-vm")]
     [ProducesResponseType(typeof(AzureVmActionResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public IActionResult ExecuteAzureVmAction([FromBody] AzureVmActionRequest request)
+    public async Task<IActionResult> ExecuteAzureVmAction(
+        [FromBody] AzureVmActionRequest request,
+        CancellationToken cancellationToken)
     {
-        var response = _azureVmPlugin.ExecuteAction(request, User);
+        var response = await _azureVmPlugin.ExecuteActionAsync(request, User, cancellationToken);
         _activityFeedService.AddActivity($"Azure VM {response.Action} - {response.VmName}");
         return Created($"/api/workflow/azure-vm/{response.Id}", response);
+    }
+
+    [HttpPost("azure-vm/{id}/approve")]
+    [ProducesResponseType(typeof(AzureVmActionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ApproveAzureVmAction(
+        string id,
+        CancellationToken cancellationToken)
+    {
+        var response = await _azureVmPlugin.ApproveActionAsync(id, User, cancellationToken);
+        if (response is null)
+        {
+            return NotFound(new { error = "Azure VM action not found for current user." });
+        }
+
+        _activityFeedService.AddActivity($"Azure VM Approved ({response.Action}) - {response.VmName}");
+        return Ok(response);
     }
 
     [HttpPost("ariba")]

@@ -130,13 +130,13 @@ public sealed class UserScopedEnterpriseTools
 
     [KernelFunction("execute_azure_vm_action")]
     [Description("Checks status or queues Start, Stop, or Restart on an Azure Virtual Machine.")]
-    public string ExecuteAzureVmAction(
+    public async Task<string> ExecuteAzureVmActionAsync(
         [Description("Azure VM name")] string vmName,
         [Description("Action to perform: Status, Start, Stop, or Restart")] string action = "Status",
         [Description("Azure resource group name")] string resourceGroup = "rg-enterprise-prod",
         [Description("Operational justification")] string justification = "")
     {
-        var result = _azureVmPlugin.ExecuteAction(new AzureVmActionRequest
+        var result = await _azureVmPlugin.ExecuteActionAsync(new AzureVmActionRequest
         {
             VmName = vmName,
             Action = action,

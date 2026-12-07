@@ -22,6 +22,7 @@ public sealed class DashboardService
     private readonly IActivityFeedService _activityFeedService;
     private readonly PluginRegistry _pluginRegistry;
     private readonly AzureOpenAIService _azureOpenAIService;
+    private readonly IAzureVmExecutor _azureVmExecutor;
 
     public DashboardService(
         IIssueRepository issueRepository,
@@ -31,7 +32,8 @@ public sealed class DashboardService
         IAribaRepository aribaRepository,
         IActivityFeedService activityFeedService,
         PluginRegistry pluginRegistry,
-        AzureOpenAIService azureOpenAIService)
+        AzureOpenAIService azureOpenAIService,
+        IAzureVmExecutor azureVmExecutor)
     {
         _issueRepository = issueRepository;
         _pocRepository = pocRepository;
@@ -41,6 +43,7 @@ public sealed class DashboardService
         _activityFeedService = activityFeedService;
         _pluginRegistry = pluginRegistry;
         _azureOpenAIService = azureOpenAIService;
+        _azureVmExecutor = azureVmExecutor;
     }
 
     public DashboardSummaryDto GetSummary()
@@ -147,6 +150,12 @@ public sealed class DashboardService
         {
             PluginName = "Azure OpenAI",
             Status = _azureOpenAIService.IsEnabled() ? "Healthy" : "Demo Mode"
+        });
+
+        health.Add(new PluginHealthDto
+        {
+            PluginName = "Azure Compute (ARM)",
+            Status = _azureVmExecutor.IsLiveArmConfigured ? "Healthy" : "Simulated"
         });
 
         return health;
