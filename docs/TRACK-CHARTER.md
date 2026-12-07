@@ -1,15 +1,6 @@
-# Track Charter: `track/v3-ariba-rag` (V3 — Ariba Procurement & RAG Knowledge Search)
+# Consolidated Release Track — `develop` (V3 + V4 + V5)
 
-**Branched From:** `main` (`v2.5.0-ci-migrations-hygiene`)  
-**Isolation Rule:** All V3 development happens exclusively on this branch so `main` stays a clean, releasable V2 baseline.
-
-## Planned Scope
-1. **Ariba Procurement Plugin (`AribaPlugin`)**:
-   - Models (`AribaRequisitionRequest`, `AribaRequisitionResponse`) with DataAnnotations & approval-gated workflow state (`PendingApproval → Approved → Ordered`).
-   - Repository (`IAribaRepository` + `EfAribaRepository` + EF Core migration).
-   - API endpoint (`POST /api/workflow/ariba`) + conversational commands (`"create ariba ..."`, `"my ariba"`).
-   - UI promotion from *Upcoming Integrations (V3)* into active pinnable **Workflows** with Smart Defaults & KPI integration.
-2. **RAG Knowledge Search**:
-   - Replace `MockKnowledgeProvider` with an interface-backed RAG provider (Azure AI Search / SharePoint / local vector embeddings fallback) with cited document snippets in chat.
-3. **Verification & Release**:
-   - Full xUnit + SQLite integration tests, 0 warnings, 0 CVEs, CI green, and tag `v3.0.0-v3-ariba-rag` when ready to merge.
+This branch integrates the three isolated release tracks:
+1. **V3 (`track/v3-ariba-rag`):** Approval-gated SAP Ariba Procurement workflow, EF Core migration (`AddAribaRequisitions`), UI promotion, and TF-IDF RAG knowledge search (`RagKnowledgeProvider`).
+2. **V4 (`track/v4-sk-tools-teams`):** Semantic Kernel `[KernelFunction]` auto tool calling (`UserScopedEnterpriseTools`), `/api/plugins/tools`, and Microsoft Teams Bot Adaptive Card v1.5 adapter (`TeamsBotController`, `AdaptiveCardBuilder`).
+3. **V5 (`track/v5-cloud-prod-deploy`):** Multi-stage non-root `Dockerfile`, Azure Container Apps Bicep IaC (`infra/main.bicep`), configurable EF Core provider switch (`Sqlite`/`SqlServer`/`Npgsql`), HTTPS Azure Key Vault hook, approval-gated `ArmAzureVmExecutor`, and `deploy-azure.yml`.

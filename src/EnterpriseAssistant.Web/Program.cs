@@ -122,6 +122,7 @@ builder.Services.AddSingleton<AzureVmPlugin>();
 builder.Services.AddSingleton<AribaPlugin>();
 builder.Services.AddSingleton<PluginRegistry>();
 builder.Services.AddSingleton<DashboardService>();
+builder.Services.AddSingleton<AdaptiveCardBuilder>();
 
 builder.Services.AddControllers();
 

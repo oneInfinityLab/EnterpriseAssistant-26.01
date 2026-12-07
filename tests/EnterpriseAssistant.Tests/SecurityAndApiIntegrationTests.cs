@@ -233,4 +233,58 @@ public sealed class SecurityAndApiIntegrationTests : IClassFixture<WebApplicatio
         var listJson = await listResp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Contains("JetBrains Rider Licenses", listJson.GetProperty("response").GetString()!);
     }
+
+    [Fact]
+    public async Task Plugins_ToolsEndpoint_ExposesAllSemanticKernelFunctions()
+    {
+        var client = _factory.CreateClient();
+        var resp = await client.GetAsync("/api/plugins/tools");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        var json = await resp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("EnterpriseOps", json.GetProperty("pluginName").GetString());
+        Assert.Equal(7, json.GetProperty("toolCount").GetInt32());
+        Assert.Contains(
+            json.GetProperty("tools").EnumerateArray(),
+            t => t.GetProperty("name").GetString() == "create_issue");
+        Assert.Contains(
+            json.GetProperty("tools").EnumerateArray(),
+            t => t.GetProperty("name").GetString() == "execute_azure_vm_action");
+    }
+
+    [Fact]
+    public async Task TeamsBot_HandlesMessage_IsolatesByTeamsUser_AndReturnsAdaptiveCardV15()
+    {
+        var client = _factory.CreateClient();
+
+        // Alice creates an issue from Teams
+        var aliceCreate = await client.PostAsJsonAsync("/api/teams/messages", new
+        {
+            type = "message",
+            channelId = "msteams",
+            text = "create issue Teams SSO login glitch",
+            from = new { id = "teams-alice-01", name = "Alice Teams" },
+            conversation = new { id = "conv-alice" }
+        });
+        Assert.Equal(HttpStatusCode.OK, aliceCreate.StatusCode);
+        var aliceJson = await aliceCreate.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("Issue Created", aliceJson.GetProperty("text").GetString()!);
+
+        var card = aliceJson.GetProperty("attachments")[0];
+        Assert.Equal("application/vnd.microsoft.card.adaptive", card.GetProperty("contentType").GetString());
+        Assert.Equal("1.5", card.GetProperty("content").GetProperty("version").GetString());
+
+        // Bob queries his issues from Teams and must NOT see Alice's issue
+        var bobList = await client.PostAsJsonAsync("/api/teams/messages", new
+        {
+            type = "message",
+            channelId = "msteams",
+            text = "my issues",
+            from = new { id = "teams-bob-02", name = "Bob Teams" },
+            conversation = new { id = "conv-bob" }
+        });
+        Assert.Equal(HttpStatusCode.OK, bobList.StatusCode);
+        var bobJson = await bobList.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Contains("No Issues found", bobJson.GetProperty("text").GetString()!);
+    }
 }
